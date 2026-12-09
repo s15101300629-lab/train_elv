@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildCarGuides, formatCars } from "../carPosition";
-import { externalSearchUrl, hhmm, parseCourse, searchCourses, toArray } from "../ekispert";
+import { externalSearchUrl, hhmm, toMinutes } from "../route";
+import { buildConnections, buildFootpaths, findCourses, relevantRailways, resolveStationIds } from "../router";
 import { guidesForCourse } from "../guides";
 import { findManual, parseCars, type ManualEntry } from "../manual";
 import { loadDataset, matchRailway, normalizeName, searchStations } from "../odpt";
-import { dataset, facility } from "./fixtures";
+import { dataset, facility, networkDataset, timetables } from "./fixtures";
 
 describe("buildCarGuides", () => {
   it("路線・方面ごとにエレベーターに近い号車をまとめる", () => {
@@ -56,7 +57,7 @@ describe("odpt helpers", () => {
     }) as unknown as typeof fetch;
     const ds = await loadDataset({ consumerKey: "TEST", operators: ["odpt.Operator:TokyoMetro"] }, f);
     expect(ds.stations).toEqual([]);
-    expect(urls).toHaveLength(4);
+    expect(urls).toHaveLength(5);
     expect(urls.every((u) => u.includes("acl%3AconsumerKey=TEST"))).toBe(true);
     expect(urls.some((u) => u.includes("odpt:StationFacility"))).toBe(true);
   });
@@ -66,57 +67,63 @@ describe("odpt helpers", () => {
   });
 });
 
-const ekispertCourse = {
-  Price: [{ kind: "FareSummary", Oneway: "209" }],
-  Route: {
-    timeOnBoard: "18",
-    timeWalk: "0",
-    timeOther: "4",
-    transferCount: "0",
-    // 1区間だとオブジェクトで返る
-    Line: {
-      Name: "東京メトロ日比谷線・中目黒行",
-      Destination: "中目黒",
-      Type: "train",
-      Color: "181181172",
-      DepartureState: { no: "2", Datetime: { text: "2026-12-09T11:03:00+09:00" } },
-      ArrivalState: { no: "1", Datetime: { text: "2026-12-09T11:25:00+09:00" } },
-    },
-    Point: [{ Station: { Name: "仲御徒町" } }, { Station: { Name: "神谷町" } }],
-  },
-};
+describe("router", () => {
+  const ds = networkDataset();
+  const fp = buildFootpaths(ds.stations);
 
-describe("ekispert", () => {
-  it("toArray", () => {
-    expect(toArray(undefined)).toEqual([]);
-    expect(toArray(1)).toEqual([1]);
-    expect(toArray([1, 2])).toEqual([1, 2]);
+  it("同名駅と近い駅を乗換可能にする", () => {
+    expect(fp.get("H.Ueno")?.map((f) => f.to)).toContain("G.Ueno");
+    expect(fp.get("H.NakaOkachimachi")?.map((f) => f.to)).toContain("E.UenoOkachimachi");
+    expect(fp.get("H.Kamiyacho")).toBeUndefined();
   });
-  it("経路をパースする", () => {
-    const c = parseCourse(ekispertCourse);
-    expect(c.legs).toHaveLength(1);
-    expect(c.legs[0]).toMatchObject({ from: "仲御徒町", to: "神谷町", destination: "中目黒", departureTrack: "2" });
-    expect(hhmm(c.departure)).toBe("11:03");
-    expect(hhmm(c.arrival)).toBe("11:25");
-    expect(c.minutes).toBe(22);
-    expect(c.fare).toBe(209);
-    expect(c.transferCount).toBe(0);
-    expect(c.legs[0].color).toBe("rgb(181, 181, 172)");
+
+  it("関係する路線だけを選ぶ", () => {
+    const r = relevantRailways(ds, resolveStationIds(ds, "渋谷"), resolveStationIds(ds, "神谷町"), fp);
+    expect(r.sort()).toEqual(["odpt.Railway:TokyoMetro.Ginza", "odpt.Railway:TokyoMetro.Hibiya"]);
+    expect(relevantRailways(ds, resolveStationIds(ds, "六本木"), resolveStationIds(ds, "渋谷"), fp)).toContain("odpt.Railway:Toei.Oedo");
   });
-  it("searchCourses がAPIを呼んで結果を返す", async () => {
-    let called = "";
-    const f = (async (u: string) => {
-      called = u;
-      return new Response(JSON.stringify({ ResultSet: { Course: ekispertCourse } }), { status: 200 });
-    }) as unknown as typeof fetch;
-    const r = await searchCourses("K", { from: "仲御徒町", to: "神谷町", date: "20261209", time: "1100", searchType: "departure" }, f);
-    expect(r).toHaveLength(1);
-    expect(decodeURIComponent(called)).toContain("viaList=仲御徒町:神谷町");
-    expect(called).toContain("search/course/extreme");
+
+  it("日付をまたぐ時刻を +24時間 にする", () => {
+    const { conns } = buildConnections(timetables.filter((t) => t["owl:sameAs"] === "Hlate"));
+    expect(conns[0]).toMatchObject({ dep: toMinutes("23:58"), arr: 24 * 60 + 20 });
   });
+
+  it("直通の経路を出発時刻順に返す", () => {
+    const cs = findCourses(ds, timetables, resolveStationIds(ds, "仲御徒町"), resolveStationIds(ds, "神谷町"), toMinutes("11:03"), 2, fp);
+    expect(cs.map((c) => [hhmm(c.departure), hhmm(c.arrival)])).toEqual([["11:12", "11:32"], ["11:22", "11:42"]]);
+    expect(cs[0].legs[0]).toMatchObject({ lineName: "日比谷線", destination: "神谷町", trainType: "各停", from: "仲御徒町", to: "神谷町" });
+    expect(cs[0].transferCount).toBe(0);
+  });
+
+  it("乗換を含む経路と、降車駅のエレベーター号車", () => {
+    const [c] = findCourses(ds, timetables, resolveStationIds(ds, "上野"), resolveStationIds(ds, "神谷町"), toMinutes("11:00"), 1, fp);
+    expect(hhmm(c.arrival)).toBe("11:22");
+    const [lg] = guidesForCourse(c, ds, []);
+    expect(lg.directionMatched).toBe(true);
+    expect(lg.guides[0]).toMatchObject({ directionName: "中目黒方面", elevatorCars: [2] });
+  });
+
+  it("乗換が必要な経路を組み立てる", () => {
+    const [c] = findCourses(ds, timetables, resolveStationIds(ds, "仲御徒町"), resolveStationIds(ds, "渋谷"), toMinutes("10:58"), 1, fp);
+    expect(c.legs.map((l) => [l.type, l.from, l.to, hhmm(l.departure), hhmm(l.arrival)])).toEqual([
+      ["train", "仲御徒町", "上野", "11:00", "11:02"],
+      ["walk", "上野", "上野", "11:02", "11:06"],
+      ["train", "上野", "渋谷", "11:08", "11:38"],
+    ]);
+    expect(c.transferCount).toBe(1);
+  });
+
+  it("逆方向の列車しかない区間は見つからない", () => {
+    expect(findCourses(ds, timetables, resolveStationIds(ds, "神谷町"), resolveStationIds(ds, "渋谷"), toMinutes("11:00"), 1, fp)).toEqual([]);
+  });
+
+  it("経路が見つからない時刻では空", () => {
+    expect(findCourses(ds, timetables, resolveStationIds(ds, "上野"), resolveStationIds(ds, "渋谷"), toMinutes("12:00"), 3, fp)).toEqual([]);
+  });
+
   it("Yahoo!乗換案内のURLを組み立てる", () => {
-    const u = new URL(externalSearchUrl({ from: "仲御徒町", to: "神谷町", date: "20261209", time: "1105", searchType: "departure" }));
-    expect(u.searchParams.get("from")).toBe("仲御徒町");
+    const u = new URL(externalSearchUrl({ from: "仲御徒町", to: "新宿", date: "20261209", time: "1105" }));
+    expect(u.searchParams.get("to")).toBe("新宿");
     expect(u.searchParams.get("hh")).toBe("11");
     expect(u.searchParams.get("m1")).toBe("0");
     expect(u.searchParams.get("m2")).toBe("5");
@@ -124,17 +131,23 @@ describe("ekispert", () => {
 });
 
 describe("guidesForCourse", () => {
-  it("降車駅・行き先の方面でエレベーター号車を出す", () => {
-    const [lg] = guidesForCourse(parseCourse(ekispertCourse), dataset(), []);
-    expect(lg.directionMatched).toBe(true);
-    expect(lg.guides).toHaveLength(1);
-    expect(lg.guides[0]).toMatchObject({ railwayName: "日比谷線", directionName: "中目黒方面", elevatorCars: [2] });
+  const course = {
+    legs: [{ type: "train" as const, lineName: "日比谷線", from: "仲御徒町", to: "神谷町", departure: 0, arrival: 20 }],
+    departure: 0,
+    arrival: 20,
+    minutes: 20,
+    transferCount: 0,
+  };
+  it("方面が分からなければ全方面を出す", () => {
+    const [lg] = guidesForCourse(course, dataset(), []);
+    expect(lg.directionMatched).toBe(false);
+    expect(lg.guides).toHaveLength(2);
   });
   it("ODPTにない駅は手入力データを使う", () => {
     const manual: ManualEntry[] = [
       { id: "1", station: "神谷町", line: "日比谷線", direction: "", carComposition: 7, elevatorCars: [4] },
     ];
-    const [lg] = guidesForCourse(parseCourse(ekispertCourse), undefined, manual);
+    const [lg] = guidesForCourse(course, undefined, manual);
     expect(lg.guides[0]).toMatchObject({ source: "手入力", elevatorCars: [4] });
   });
 });

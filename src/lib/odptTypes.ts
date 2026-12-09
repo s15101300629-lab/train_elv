@@ -12,6 +12,8 @@ export interface OdptStation {
   "odpt:stationCode"?: string;
   "odpt:stationFacility"?: string;
   "odpt:connectingRailway"?: string[];
+  "geo:lat"?: number;
+  "geo:long"?: number;
 }
 
 export interface OdptRailway {
@@ -21,6 +23,7 @@ export interface OdptRailway {
   "odpt:operator"?: string;
   "odpt:color"?: string;
   "odpt:lineCode"?: string;
+  "odpt:stationOrder"?: { "odpt:station": string; "odpt:index": number }[];
 }
 
 export interface OdptRailDirection {
@@ -60,4 +63,28 @@ export interface OdptStationFacility {
   "odpt:operator"?: string;
   "odpt:barrierfreeFacility"?: OdptBarrierfreeFacility[];
   "odpt:platformInformation"?: OdptPlatformInformation[];
+}
+
+export interface OdptTrainTimetableObject {
+  "odpt:departureTime"?: string; // "05:10"
+  "odpt:departureStation"?: string;
+  "odpt:arrivalTime"?: string;
+  "odpt:arrivalStation"?: string;
+}
+
+export interface OdptTrainTimetable {
+  "owl:sameAs": string;
+  "odpt:railway": string;
+  "odpt:railDirection"?: string;
+  "odpt:calendar"?: string;
+  "odpt:trainNumber"?: string;
+  "odpt:trainType"?: string;
+  "odpt:destinationStation"?: string[];
+  "odpt:trainTimetableObject": OdptTrainTimetableObject[];
+}
+
+export interface OdptTrainType {
+  "owl:sameAs": string;
+  "dc:title"?: string;
+  "odpt:trainTypeTitle"?: LangMap;
 }

@@ -19,7 +19,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [manual, setManual] = useState<ManualEntry[]>(() => loadManual());
-  const [tab, setTab] = useState<Tab>(() => (loadSettings().odptKey || loadSettings().ekispertKey ? "route" : "settings"));
+  const [tab, setTab] = useState<Tab>(() => (loadSettings().odptKey ? "route" : "settings"));
   const odpt = useOdpt(settings);
 
   const updateSettings = (s: Settings) => {
@@ -50,8 +50,7 @@ export default function App() {
           <p>
             号車・駅施設データ：
             <a href="https://www.odpt.org/" target="_blank" rel="noreferrer">公共交通オープンデータセンター</a>
-            （各鉄道事業者提供）。経路データ：
-            <a href="https://ekispert.jp/" target="_blank" rel="noreferrer">駅すぱあと</a>。
+            （東京メトロ・東京都交通局 提供、公共交通オープンデータ基本ライセンス）。
           </p>
           <p>
             データの正確性・最新性は保証されません。駅の改良工事等で変わることがあるため、現地の案内も確認してください。

@@ -1,15 +1,8 @@
 // ODPTデータと手入力データを、画面表示用の共通形式にまとめる。
 import { buildCarGuides, type CarInfo } from "./carPosition";
-import type { Course, Leg } from "./ekispert";
+import type { Course, Leg } from "./route";
 import { findManual, type ManualEntry } from "./manual";
-import {
-  directionName,
-  findStation,
-  matchDirection,
-  matchRailway,
-  railwayName,
-  type OdptDataset,
-} from "./odpt";
+import { directionName, findStation, matchRailway, railwayName, type OdptDataset } from "./odpt";
 import type { OdptStation } from "./odptTypes";
 
 export interface DisplayGuide {
@@ -54,7 +47,7 @@ export function guidesFromManual(entries: ManualEntry[]): DisplayGuide[] {
 
 export interface LegGuide {
   leg: Leg;
-  /** 降車駅でエレベーターに近い号車（該当方面に絞れたものを優先） */
+  /** 降車駅でエレベーターに近い号車（乗っている列車の方面に絞れたものを優先） */
   guides: DisplayGuide[];
   directionMatched: boolean;
 }
@@ -72,15 +65,14 @@ export function guidesForCourse(
     .filter((l) => l.type !== "walk")
     .map((leg) => {
       if (ds) {
-        const railway = matchRailway(ds, leg.lineName);
+        const railway = leg.railwayId ?? matchRailway(ds, leg.lineName);
         const st = railway ? findStation(ds, leg.to, railway) : undefined;
         if (st) {
-          const fac = st["odpt:stationFacility"] ? ds.facilities.get(st["odpt:stationFacility"]) : undefined;
-          const raw = fac ? buildCarGuides(fac, railway) : [];
-          const dir = matchDirection(ds, leg.destination, [...new Set(raw.map((g) => g.railDirection))]);
           const all = guidesForStation(ds, st);
-          const picked = dir ? all.filter((g) => g.key.includes(`|${dir}|`)) : all;
-          if (picked.length) return { leg, guides: picked, directionMatched: !!dir };
+          const dir = leg.railDirectionId;
+          const picked = dir ? all.filter((g) => g.key.includes(`|${dir}|`)) : [];
+          if (picked.length) return { leg, guides: picked, directionMatched: true };
+          if (all.length) return { leg, guides: all, directionMatched: false };
         }
       }
       const m = findManual(manual, leg.to, leg.lineName);

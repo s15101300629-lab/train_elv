@@ -85,3 +85,6 @@ button { font: inherit; cursor: pointer; }
 .tabbar button.active { color: var(--accent); font-weight: 700; }
 .tab-icon { font-size: 1.3rem; }
 .footer { color: var(--muted); font-size: .75rem; padding: 8px 4px; }
+.external { display: block; text-decoration: none; text-align: center; font-weight: 600; }
+.more { display: block; width: 100%; color: var(--accent); font-weight: 600; }
+.row select { flex-basis: 100%; }

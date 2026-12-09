@@ -11,7 +11,6 @@ export function SettingsTab({ settings, onChange }: { settings: Settings; onChan
     onChange({
       ...draft,
       odptKey: draft.odptKey.trim(),
-      ekispertKey: draft.ekispertKey.trim(),
       odptOperators: draft.odptOperators.length ? draft.odptOperators : DEFAULT_OPERATORS,
     });
     setSaved(true);
@@ -19,14 +18,14 @@ export function SettingsTab({ settings, onChange }: { settings: Settings; onChan
 
   return (
     <form className="card form" onSubmit={save}>
-      <h2>APIキーの設定</h2>
+      <h2>設定</h2>
       <p className="hint">キーはこの端末（ブラウザ）にだけ保存されます。</p>
 
       <fieldset>
-        <legend>号車データ：公共交通オープンデータセンター（ODPT）</legend>
+        <legend>公共交通オープンデータセンター（ODPT）</legend>
         <p className="hint">
           <a href="https://developer.odpt.org/" target="_blank" rel="noreferrer">開発者サイト</a>
-          で無料登録すると、アクセストークンが発行されます（承認まで数日かかることがあります）。
+          で無料登録すると、アクセストークンが発行されます（承認まで数日かかることがあります）。号車データと、東京メトロ・都営の乗換検索に使います。
         </p>
         <label>
           アクセストークン
@@ -51,31 +50,6 @@ export function SettingsTab({ settings, onChange }: { settings: Settings; onChan
               })
             }
           />
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>乗換検索：駅すぱあとAPI</legend>
-        <p className="hint">
-          <a href="https://api-info.ekispert.com/plan/" target="_blank" rel="noreferrer">フリープラン（無料）</a>
-          では結果を駅すぱあとのページで表示します。評価版・有料プランのキーなら、時刻・路線・乗換駅の号車をこのアプリ内に表示します。未設定の場合はYahoo!乗換案内を開きます。
-        </p>
-        <label>
-          アクセスキー
-          <input
-            value={draft.ekispertKey}
-            onChange={(e) => setDraft({ ...draft, ekispertKey: e.target.value })}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={draft.ekispertFullAccess}
-            onChange={(e) => setDraft({ ...draft, ekispertFullAccess: e.target.checked })}
-          />
-          評価版・有料プランのキー（経路探索APIが使える）
         </label>
       </fieldset>
 

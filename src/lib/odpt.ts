@@ -4,6 +4,8 @@ import type {
   OdptRailway,
   OdptStation,
   OdptStationFacility,
+  OdptTrainTimetable,
+  OdptTrainType,
 } from "./odptTypes";
 
 export const ODPT_ENDPOINT = "https://api.odpt.org/api/v4";
@@ -22,6 +24,7 @@ export interface OdptDataset {
   railways: Map<string, OdptRailway>;
   directions: Map<string, OdptRailDirection>;
   facilities: Map<string, OdptStationFacility>;
+  trainTypes: Map<string, OdptTrainType>;
 }
 
 type Fetcher = typeof fetch;
@@ -66,13 +69,17 @@ async function fetchDataset(cfg: OdptConfig, f: Fetcher): Promise<OdptDataset> {
       return { stations, railways, facilities };
     }),
   );
-  const directionsList = await getJson<OdptRailDirection[]>(f, url(cfg, "odpt:RailDirection", {}));
+  const [directionsList, trainTypes] = await Promise.all([
+    getJson<OdptRailDirection[]>(f, url(cfg, "odpt:RailDirection", {})),
+    getJson<OdptTrainType[]>(f, url(cfg, "odpt:TrainType", {})),
+  ]);
 
   const ds: OdptDataset = {
     stations: [],
     railways: new Map(),
     directions: new Map(directionsList.map((d) => [d["owl:sameAs"], d])),
     facilities: new Map(),
+    trainTypes: new Map(trainTypes.map((t) => [t["owl:sameAs"], t])),
   };
   for (const o of perOperator) {
     ds.stations.push(...o.stations);
@@ -80,6 +87,30 @@ async function fetchDataset(cfg: OdptConfig, f: Fetcher): Promise<OdptDataset> {
     for (const fac of o.facilities) ds.facilities.set(fac["owl:sameAs"], fac);
   }
   return ds;
+}
+
+export type Calendar = "odpt.Calendar:Weekday" | "odpt.Calendar:SaturdayHoliday";
+
+const ttCache = new Map<string, Promise<OdptTrainTimetable[]>>();
+
+/** 路線ごとの列車時刻表（平日/土休日）。路線単位で取得してキャッシュする */
+export function loadTrainTimetables(
+  cfg: OdptConfig,
+  railway: string,
+  calendar: Calendar,
+  f: Fetcher = fetch,
+): Promise<OdptTrainTimetable[]> {
+  const key = `${cfg.consumerKey}|${railway}|${calendar}`;
+  let p = ttCache.get(key);
+  if (!p) {
+    p = getJson<OdptTrainTimetable[]>(
+      f,
+      url(cfg, "odpt:TrainTimetable", { "odpt:railway": railway, "odpt:calendar": calendar }),
+    );
+    p.catch(() => ttCache.delete(key));
+    ttCache.set(key, p);
+  }
+  return p;
 }
 
 // ---------- 表示名・名前照合ユーティリティ ----------
@@ -103,6 +134,12 @@ export function directionName(ds: OdptDataset, id: string): string {
   const d = ds.directions.get(id);
   if (d) return ja(d["odpt:railDirectionTitle"], d["dc:title"]);
   return lastSegment(id);
+}
+
+export function trainTypeName(ds: OdptDataset, id?: string): string | undefined {
+  if (!id) return undefined;
+  const t = ds.trainTypes.get(id);
+  return t ? ja(t["odpt:trainTypeTitle"], t["dc:title"]) : lastSegment(id);
 }
 
 function lastSegment(id: string) {

@@ -317,66 +317,98 @@ function CourseItem({
   );
 }
 
+/** 乗換案内のような縦の路線図で、全駅の時刻と駅名を並べる */
 function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptState; manual: ManualEntry[] }) {
   const legGuides = guidesForCourse(course, odpt.ds, manual);
+  const rides = course.legs.filter((l) => l.type === "train");
   return (
-    <ol className="legs">
+    <div className="timeline">
+      <div className="tl-summary">
+        <span className="tag-ic">IC</span>
+        <span>{course.fare !== undefined ? `${course.fare.toLocaleString()}円` : "運賃 ―"}</span>
+        <span>乗換{course.transferCount}回</span>
+        <span>{course.minutes}分</span>
+      </div>
       {course.legs.map((leg, i) => {
         if (leg.type === "walk") {
           return (
-            <li key={i} className="walk">
-              <div className="leg-name muted">🚶 {leg.lineName}</div>
-            </li>
+            <div key={i} className="tl-walk">
+              <span className="tl-time" />
+              <span className="tl-rail walk" />
+              <span className="tl-body muted">🚶 {leg.lineName}</span>
+            </div>
           );
         }
+        const color = leg.color ?? "#94a3b8";
         const lg = legGuides.find((g) => g.leg === leg);
+        const isFirst = rides[0] === leg;
+        const isLast = rides[rides.length - 1] === leg;
+        const count = (leg.stops?.length ?? 0) + 1;
         return (
-          <li key={i}>
-            <div className="leg-line">
-              <span className="line-badge" style={{ background: leg.color ?? "#94a3b8" }} />
-              <span>
-                {hhmm(leg.departure)} {leg.from}
+          <div key={i} className="tl-leg" style={{ "--line": color } as React.CSSProperties}>
+            <div className="tl-station head">
+              <span className="tl-time strong">{hhmm(leg.departure)}</span>
+              <span className="tl-rail">
+                <span className="tl-mark">{isFirst ? "発" : "乗"}</span>
+              </span>
+              <span className="tl-body tl-name strong">{leg.from}</span>
+            </div>
+            <div className="tl-line">
+              <span className="tl-time">
+                <span className="tl-count">{count}駅</span>
+              </span>
+              <span className="tl-rail" />
+              <span className="tl-body">
+                <span className="tl-linename">
+                  <span className="line-badge" style={{ background: color }} /> {leg.lineName}
+                </span>
+                <span className="muted">
+                  {leg.trainType ? `${leg.trainType} ` : ""}
+                  {leg.destination ? `${leg.destination}行` : ""}
+                </span>
               </span>
             </div>
-            <div className="leg-name">
-              {leg.lineName}
-              {leg.trainType && <span className="muted"> {leg.trainType}</span>}
-              {leg.destination && <span className="muted"> {leg.destination}行</span>}
-            </div>
-            {leg.stops && leg.stops.length > 0 && (
-              <details className="stops">
-                <summary>途中駅 {leg.stops.length}駅</summary>
-                <ul>
-                  {leg.stops.map((st, j) => (
-                    <li key={j}>
-                      <span className="muted">{hhmm(st.time)}</span> {st.name}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <div className="leg-line">
-              <span className="line-badge" style={{ background: "transparent" }} />
-              <span>
-                {hhmm(leg.arrival)} {leg.to}
+            {leg.stops?.map((st, j) => (
+              <div key={j} className="tl-station">
+                <span className="tl-time">{hhmm(st.time)}</span>
+                <span className="tl-rail">
+                  <span className="tl-dot" />
+                </span>
+                <span className="tl-body tl-name">{st.name}</span>
+              </div>
+            ))}
+            <div className="tl-station head">
+              <span className="tl-time strong">{hhmm(leg.arrival)}</span>
+              <span className="tl-rail end">
+                <span className="tl-mark">{isLast ? "着" : "降"}</span>
               </span>
+              <span className="tl-body tl-name strong">{leg.to}</span>
             </div>
-            {lg && lg.guides.length > 0 && (
-              <div className="leg-guides">
-                <p className="muted">
-                  {leg.to}駅でエレベーターに近い号車
-                  {lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
-                </p>
-                {lg.guides.map((g) => (
-                  <CarStrip key={g.key} guide={g} compact />
-                ))}
+            {lg && (
+              <div className="tl-guide">
+                <span className="tl-time" />
+                <span className="tl-rail none" />
+                <span className="tl-body">
+                  {lg.guides.length > 0 ? (
+                    <div className="leg-guides">
+                      <p className="muted">
+                        {leg.to}駅でエレベーターに近い号車
+                        {lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
+                      </p>
+                      {lg.guides.map((g) => (
+                        <CarStrip key={g.key} guide={g} compact />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="hint">{leg.to}駅の号車データは未登録です（「手入力」タブで追加できます）。</p>
+                  )}
+                </span>
               </div>
             )}
-            {lg && lg.guides.length === 0 && <p className="hint">{leg.to}駅の号車データは未登録です（「手入力」タブで追加できます）。</p>}
-          </li>
+          </div>
         );
       })}
-      {course.fare !== undefined && <li className="fare-note muted">運賃はIC運賃の目安です（メトロ⇔都営の乗継割引を反映）。</li>}
-    </ol>
+      {course.fare !== undefined && <p className="fare-note muted">運賃はIC運賃の目安です（メトロ⇔都営の乗継割引を反映）。</p>}
+    </div>
   );
 }

@@ -18,13 +18,9 @@
 body { margin: 0; }
 a { color: var(--accent); }
 .app { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: 80px; }
-.header { background: #1e293b; color: #fff; padding: calc(20px + env(safe-area-inset-top)) 16px 20px; }
-.header h1 { margin: 0 0 6px; font-size: 1.4rem; }
-.header p { margin: 0; opacity: .85; font-size: .9rem; }
-.status { margin-top: 8px !important; }
+.status { margin: 0 0 8px; }
 .error { color: #dc2626; }
-.header .error { color: #fca5a5; }
-.main { padding: 12px; }
+.main { padding: calc(12px + env(safe-area-inset-top)) 12px 12px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
 .card h2 { font-size: 1.1rem; margin: 0 0 8px; }
 .form { display: flex; flex-direction: column; gap: 10px; }
@@ -136,8 +132,6 @@ button.tl-count.open { background: var(--accent); color: #fff; }
 .tl-caret { font-size: .6rem; }
 .tl-walk .tl-body { padding: 8px 0 8px 8px; }
 .tl-plat .tl-body { padding: 4px 0 6px 8px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: .9rem; }
-.header h1 { display: flex; align-items: center; gap: 8px; }
-.logo { width: 32px; height: 32px; border-radius: 8px; }
 
 /* 番線・ドア */
 .tl-plat b { font-size: 1.15rem; color: var(--text); }

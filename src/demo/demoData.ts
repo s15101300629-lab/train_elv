@@ -14,7 +14,7 @@ const C_DOWN = "demo.RailDirection:CSakura";
 
 // A線（東西）: にし - さくら - なかまち - ひがし
 // B線（南北）: みなみ - なかまち - きた
-// C線（ななめ・本数少なめ）: さくら - もり - きた
+// C線（ななめ・本数少なめ）: さくら - もり - いずみ - きた
 const stations: [string, string, string, number, number][] = [
   ["A.Nishi", "にし", A, 35.68, 139.7],
   ["A.Sakura", "さくら", A, 35.68, 139.71],
@@ -24,7 +24,8 @@ const stations: [string, string, string, number, number][] = [
   ["B.Nakamachi", "なかまち", B, 35.6801, 139.7201],
   ["B.Kita", "きた", B, 35.69, 139.7201],
   ["C.Sakura", "さくら", C, 35.6801, 139.7101],
-  ["C.Mori", "もり", C, 35.685, 139.715],
+  ["C.Mori", "もり", C, 35.6834, 139.7133],
+  ["C.Izumi", "いずみ", C, 35.6867, 139.7166],
   ["C.Kita", "きた", C, 35.6901, 139.72],
 ];
 
@@ -54,8 +55,9 @@ const facilities = [
   facility("B.Nakamachi", [[B, B_NORTH, 6, [2]], [B, B_SOUTH, 6, [5]]]),
   facility("B.Kita", [[B, B_SOUTH, 6, [6]]]),
   facility("B.Minami", [[B, B_NORTH, 6, [1]]]),
-  facility("C.Kita", [[C, C_DOWN, 4, [4]]]),
+  facility("C.Kita", [[C, C_UP, 4, [4]], [C, C_DOWN, 4, [4]]]),
   facility("C.Mori", [[C, C_UP, 4, [2]], [C, C_DOWN, 4, [3]]]),
+  facility("C.Izumi", [[C, C_UP, 4, [1]], [C, C_DOWN, 4, [4]]]),
 ];
 
 export function demoDataset(): OdptDataset {
@@ -91,7 +93,7 @@ export function demoDataset(): OdptDataset {
 
 const pad = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** 5時～24時台、A線は6分おき・B線は8分おき（駅間3分）、C線は12分おき（駅間8分） */
+/** 5時～24時台、A線は6分おき・B線は8分おき（駅間3分）、C線は12分おき（駅間6分） */
 export function demoTimetables(railway: string): OdptTrainTimetable[] {
   const def =
     railway === A
@@ -99,7 +101,7 @@ export function demoTimetables(railway: string): OdptTrainTimetable[] {
       : railway === B
         ? { every: 8, routes: [[B_NORTH, ["B.Minami", "B.Nakamachi", "B.Kita"]], [B_SOUTH, ["B.Kita", "B.Nakamachi", "B.Minami"]]] as const }
         : railway === C
-          ? { every: 12, hop: 8, routes: [[C_UP, ["C.Sakura", "C.Mori", "C.Kita"]], [C_DOWN, ["C.Kita", "C.Mori", "C.Sakura"]]] as const }
+          ? { every: 12, hop: 6, routes: [[C_UP, ["C.Sakura", "C.Mori", "C.Izumi", "C.Kita"]], [C_DOWN, ["C.Kita", "C.Izumi", "C.Mori", "C.Sakura"]]] as const }
           : undefined;
   if (!def) return [];
   const hop: number = ("hop" in def && def.hop) || 3;

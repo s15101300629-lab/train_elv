@@ -189,7 +189,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
         <button className="primary" disabled={busy}>
           {busy ? "検索中…" : "検索"}
         </button>
-        {odpt.demo && <p className="hint">デモの駅：にし・さくら・なかまち・ひがし・みなみ・きた・もり（すべて架空）</p>}
+        {odpt.demo && <p className="hint">デモの駅：にし・さくら・なかまち・ひがし・みなみ・きた・もり・いずみ（すべて架空）</p>}
         {!ds && <p className="hint">ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。</p>}
         {!odpt.demo && recent.length > 0 && (
           <div className="chips" aria-label="最近の検索">
@@ -343,6 +343,18 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
               {leg.trainType && <span className="muted"> {leg.trainType}</span>}
               {leg.destination && <span className="muted"> {leg.destination}行</span>}
             </div>
+            {leg.stops && leg.stops.length > 0 && (
+              <details className="stops">
+                <summary>途中駅 {leg.stops.length}駅</summary>
+                <ul>
+                  {leg.stops.map((st, j) => (
+                    <li key={j}>
+                      <span className="muted">{hhmm(st.time)}</span> {st.name}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="leg-line">
               <span className="line-badge" style={{ background: "transparent" }} />
               <span>

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { guidesForCourse } from "../lib/guides";
 import type { ManualEntry } from "../lib/manual";
-import { loadTrainTimetables, stationName, type Calendar } from "../lib/odpt";
+import { stationName, type Calendar } from "../lib/odpt";
+import { addRecent, loadRecent, saveRecent, type RecentRoute } from "../lib/recent";
 import { externalSearchUrl, hhmm, type Course, type RouteQuery } from "../lib/route";
 import { buildFootpaths, findCourses, relevantRailways, resolveStationIds } from "../lib/router";
-import type { Settings } from "../lib/settings";
 import type { OdptState } from "../lib/useOdpt";
 import { CarStrip } from "./CarStrip";
 
@@ -20,7 +20,7 @@ function calendarFor(date: string): Calendar {
   return day === 0 || day === 6 ? "odpt.Calendar:SaturdayHoliday" : "odpt.Calendar:Weekday";
 }
 
-export function RouteTab({ settings, odpt, manual }: { settings: Settings; odpt: OdptState; manual: ManualEntry[] }) {
+export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntry[] }) {
   const init = nowParts();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -31,6 +31,7 @@ export function RouteTab({ settings, odpt, manual }: { settings: Settings; odpt:
   const [error, setError] = useState<string>();
   const [courses, setCourses] = useState<Course[]>();
   const [lastQuery, setLastQuery] = useState<RouteQuery>();
+  const [recent, setRecent] = useState<RecentRoute[]>(() => loadRecent());
 
   const ds = odpt.ds;
   const footpaths = useMemo(() => (ds ? buildFootpaths(ds.stations) : undefined), [ds]);
@@ -62,10 +63,14 @@ export function RouteTab({ settings, odpt, manual }: { settings: Settings; odpt:
     }
     setBusy(true);
     try {
-      const cfg = { consumerKey: settings.odptKey, operators: settings.odptOperators };
-      const timetables = (await Promise.all(railways.map((r) => loadTrainTimetables(cfg, r, calendar)))).flat();
+      const timetables = (await Promise.all(railways.map((r) => odpt.loadTimetables(r, calendar)))).flat();
       const found = findCourses(ds, timetables, fromIds, toIds, departAt, 3, footpaths);
       setCourses((prev) => (append ? [...(prev ?? []), ...found] : found));
+      if (!append && !odpt.demo) {
+        const next = addRecent(recent, { from: q.from, to: q.to });
+        setRecent(next);
+        saveRecent(next);
+      }
       if (!found.length && !append) setError("この時刻以降の経路が見つかりませんでした（終電後の可能性があります）。");
     } catch (err) {
       setError((err as Error).message);
@@ -138,15 +143,34 @@ export function RouteTab({ settings, odpt, manual }: { settings: Settings; odpt:
           {busy ? "検索中…" : "出発時刻で検索"}
         </button>
         <p className="hint">
-          {ds
-            ? "東京メトロ・都営の時刻表で検索します。祝日は「土休日ダイヤ」に切り替えてください。"
-            : "ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。"}
+          {odpt.demo
+            ? "デモ表示中です。駅は「にし・さくら・なかまち・ひがし・みなみ・きた」から選べます（すべて架空）。"
+            : ds
+              ? "東京メトロ・都営の時刻表で検索します。祝日は「土休日ダイヤ」に切り替えてください。"
+              : "ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。"}
         </p>
+        {!odpt.demo && recent.length > 0 && (
+          <div className="chips" aria-label="最近の検索">
+            {recent.map((r) => (
+              <button
+                type="button"
+                key={`${r.from}>${r.to}`}
+                className="chip"
+                onClick={() => {
+                  setFrom(r.from);
+                  setTo(r.to);
+                }}
+              >
+                {r.from} → {r.to}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       {error && <p className="card error">{error}</p>}
 
-      {lastQuery && ds && (
+      {lastQuery && ds && !odpt.demo && (
         <a className="card external" href={externalSearchUrl(lastQuery)} target="_blank" rel="noreferrer">
           JR・私鉄も含めて検索（Yahoo!乗換案内）↗
         </a>
@@ -209,7 +233,7 @@ function CourseCard({ index, course, odpt, manual }: { index: number; course: Co
               {lg && lg.guides.length > 0 && (
                 <div className="leg-guides">
                   <p className="muted">
-                    {leg.to}駅でエレベーターに近い号車{lg.directionMatched ? "" : "（方面を特定できないため全方面）"}
+                    {leg.to}駅でエレベーターに近い号車{lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
                   </p>
                   {lg.guides.map((g) => (
                     <CarStrip key={g.key} guide={g} compact />

@@ -18,7 +18,7 @@
 body { margin: 0; }
 a { color: var(--accent); }
 .app { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: 80px; }
-.header { background: #1e293b; color: #fff; padding: 20px 16px; }
+.header { background: #1e293b; color: #fff; padding: calc(20px + env(safe-area-inset-top)) 16px 20px; }
 .header h1 { margin: 0 0 6px; font-size: 1.4rem; }
 .header p { margin: 0; opacity: .85; font-size: .9rem; }
 .status { margin-top: 8px !important; }
@@ -88,3 +88,6 @@ button { font: inherit; cursor: pointer; }
 .external { display: block; text-decoration: none; text-align: center; font-weight: 600; }
 .more { display: block; width: 100%; color: var(--accent); font-weight: 600; }
 .row select { flex-basis: 100%; }
+.banner p { margin: 0 0 8px; font-size: .9rem; }
+.banner.demo { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
+.banner.demo .text-button { color: #78350f; text-decoration: underline; }

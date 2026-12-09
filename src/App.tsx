@@ -19,8 +19,9 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [manual, setManual] = useState<ManualEntry[]>(() => loadManual());
-  const [tab, setTab] = useState<Tab>(() => (loadSettings().odptKey ? "route" : "settings"));
-  const odpt = useOdpt(settings);
+  const [tab, setTab] = useState<Tab>("route");
+  const [demo, setDemo] = useState(false);
+  const odpt = useOdpt(settings, demo);
 
   const updateSettings = (s: Settings) => {
     setSettings(s);
@@ -41,7 +42,30 @@ export default function App() {
       </header>
 
       <main className="main">
-        {tab === "route" && <RouteTab settings={settings} odpt={odpt} manual={manual} />}
+        {!settings.odptKey && (
+          <div className={`card banner ${odpt.demo ? "demo" : ""}`}>
+            {odpt.demo ? (
+              <>
+                <p>
+                  <strong>デモ表示中</strong>：駅名・時刻・号車はすべて架空のデータです。
+                </p>
+                <button className="text-button" onClick={() => setDemo(false)}>
+                  デモを終了
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  ODPTのアクセストークンを「設定」に入れると、東京メトロ・都営の号車データと乗換検索が使えます。届くまでは架空データのデモで操作を試せます。
+                </p>
+                <button className="primary" onClick={() => setDemo(true)}>
+                  デモで試す
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {tab === "route" && <RouteTab odpt={odpt} manual={manual} />}
         {tab === "station" && <StationTab settings={settings} odpt={odpt} manual={manual} />}
         {tab === "manual" && <ManualTab entries={manual} onChange={updateManual} />}
         {tab === "settings" && <SettingsTab settings={settings} onChange={updateSettings} />}

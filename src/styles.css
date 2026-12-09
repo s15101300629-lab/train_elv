@@ -118,3 +118,7 @@ button { font: inherit; cursor: pointer; }
 .line-chip { font-size: .72rem; border-left: 4px solid; padding: 0 6px; background: var(--bg); border-radius: 3px; }
 .course.open .legs { padding: 0 14px 12px; }
 .fare-note { border: 0 !important; font-size: .75rem; }
+.stops { margin: 2px 0 4px 12px; font-size: .85rem; }
+.stops summary { color: var(--accent); cursor: pointer; }
+.stops ul { list-style: none; padding: 4px 0 0 8px; margin: 0; border-left: 2px dotted var(--border); }
+.stops li { padding: 1px 0; }

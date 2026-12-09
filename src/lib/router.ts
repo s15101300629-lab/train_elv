@@ -122,6 +122,7 @@ interface Connection {
 
 interface Trip {
   tt: OdptTrainTimetable;
+  stops: { station: string; arr?: number; dep?: number }[];
 }
 
 /** 列車時刻表を「駅→次の駅」の接続に分解。日付をまたぐ時刻は +24時間 する */
@@ -154,7 +155,7 @@ export function buildConnections(timetables: OdptTrainTimetable[]): { conns: Con
       stops.push({ station, arr: arr ?? dep, dep: dep ?? arr });
     }
     const trip = trips.length;
-    trips.push({ tt });
+    trips.push({ tt, stops });
     for (let i = 0; i + 1 < stops.length; i++) {
       const a = stops[i];
       const b = stops[i + 1];
@@ -268,10 +269,19 @@ export function reconstruct(
       continue;
     }
     if (j.kind === "ride") {
-      const tt = trips[j.exit.trip].tt;
+      const trip = trips[j.exit.trip];
+      const tt = trip.tt;
       const rw = tt["odpt:railway"];
       const dest = tt["odpt:destinationStation"]?.[0];
+      // 乗車駅と降車駅のあいだの途中駅
+      const iFrom = trip.stops.findIndex((x) => x.station === j.enter.from && x.dep === j.enter.dep);
+      const iTo = trip.stops.findIndex((x, i) => i > iFrom && x.station === j.exit.to);
+      const stops =
+        iFrom >= 0 && iTo > iFrom
+          ? trip.stops.slice(iFrom + 1, iTo).map((x) => ({ name: nameOf(x.station), time: x.arr ?? x.dep ?? 0 }))
+          : [];
       legs.unshift({
+        stops,
         type: "train",
         lineName: railwayName(ds, rw),
         railwayId: rw,

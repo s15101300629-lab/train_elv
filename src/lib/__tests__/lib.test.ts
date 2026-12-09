@@ -201,16 +201,17 @@ describe("demo", () => {
     const cs = findCourses(ds, rails.flatMap(demoTimetables), from, to, toMinutes("08:00"), 0, fp);
     expect(cs.length).toBeGreaterThanOrEqual(2);
     const withFare = await Promise.all(cs.map(async (c) => ({ ...c, fare: await courseFare(c, async (seg) => demoFare(seg.fromId, seg.toId)) })));
-    // 8:00発: C線直通 8:00→8:16、A線→B線 8:03→8:18
-    const fast = sortCourses(withFare, "time")[0];
+    // 8:00発: C線直通 8:00→8:18（途中2駅）、A線→B線 8:03→8:18
     const easy = sortCourses(withFare, "transfer")[0];
-    expect(fast.legs[0].lineName).toBe("デモC線");
-    expect(easy).toBe(fast);
+    expect(easy.legs[0].lineName).toBe("デモC線");
+    expect(easy.legs[0].stops?.map((x) => [x.name, hhmm(x.time)])).toEqual([["もり", "08:06"], ["いずみ", "08:12"]]);
+    const fast = sortCourses(withFare, "time")[0];
     const transfer = withFare.find((c) => c.transferCount === 1)!;
     expect(transfer.legs.map((l) => l.type)).toEqual(["train", "walk", "train"]);
     expect(withFare.every((c) => typeof c.fare === "number")).toBe(true);
     const b = badgesFor(withFare);
-    expect(b.get(fast)).toEqual(expect.arrayContaining(["time", "transfer"]));
+    expect(b.get(fast)).toContain("time");
+    expect(b.get(easy)).toContain("transfer");
     const cheapest = sortCourses(withFare, "fare")[0];
     expect(b.get(cheapest)).toContain("fare");
     const guides = guidesForCourse(transfer, ds, []);

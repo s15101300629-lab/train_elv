@@ -120,9 +120,16 @@ interface Connection {
   trip: number;
 }
 
+interface Stop {
+  station: string;
+  arr?: number;
+  dep?: number;
+  platform?: string;
+}
+
 interface Trip {
   tt: OdptTrainTimetable;
-  stops: { station: string; arr?: number; dep?: number }[];
+  stops: Stop[];
 }
 
 /** 列車時刻表を「駅→次の駅」の接続に分解。日付をまたぐ時刻は +24時間 する */
@@ -130,7 +137,7 @@ export function buildConnections(timetables: OdptTrainTimetable[]): { conns: Con
   const conns: Connection[] = [];
   const trips: Trip[] = [];
   for (const tt of timetables) {
-    const stops: { station: string; arr?: number; dep?: number }[] = [];
+    const stops: Stop[] = [];
     let prev = -1;
     let offset = 0;
     const norm = (t?: string) => {
@@ -152,7 +159,7 @@ export function buildConnections(timetables: OdptTrainTimetable[]): { conns: Con
       if (!station) continue;
       const arr = norm(o["odpt:arrivalTime"]);
       const dep = norm(o["odpt:departureTime"]);
-      stops.push({ station, arr: arr ?? dep, dep: dep ?? arr });
+      stops.push({ station, arr: arr ?? dep, dep: dep ?? arr, platform: o["odpt:platformNumber"] });
     }
     const trip = trips.length;
     trips.push({ tt, stops });
@@ -282,6 +289,8 @@ export function reconstruct(
           : [];
       legs.unshift({
         stops,
+        departurePlatform: iFrom >= 0 ? trip.stops[iFrom].platform : undefined,
+        arrivalPlatform: iTo > iFrom ? trip.stops[iTo].platform : undefined,
         type: "train",
         lineName: railwayName(ds, rw),
         railwayId: rw,

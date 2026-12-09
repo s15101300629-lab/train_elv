@@ -35,7 +35,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>🛗 エレベーター号車ナビ</h1>
+        <h1>
+          <img className="logo" src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={32} height={32} />
+          エレベーター号車ナビ
+        </h1>
         <p>乗換検索と、ホームのエレベーターに近い号車をまとめて確認できます。</p>
         {odpt.loading && <p className="status">駅データを読み込み中…</p>}
         {odpt.error && <p className="status error">{odpt.error}</p>}

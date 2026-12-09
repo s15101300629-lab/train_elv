@@ -1,6 +1,6 @@
 // アプリ本体（同じオリジンのファイル）だけをキャッシュして、電波が弱い駅でも画面を開けるようにする。
 // ODPT などの外部APIはキャッシュしない。
-const CACHE = "train-elv-v1";
+const CACHE = "train-elv-v2";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icon-192.png"])));

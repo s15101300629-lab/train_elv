@@ -321,6 +321,14 @@ function CourseItem({
 function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptState; manual: ManualEntry[] }) {
   const legGuides = guidesForCourse(course, odpt.ds, manual);
   const rides = course.legs.filter((l) => l.type === "train");
+  const [openStops, setOpenStops] = useState<Set<number>>(new Set());
+  const toggle = (i: number) =>
+    setOpenStops((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
   return (
     <div className="timeline">
       <div className="tl-summary">
@@ -344,6 +352,8 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
         const isFirst = rides[0] === leg;
         const isLast = rides[rides.length - 1] === leg;
         const count = (leg.stops?.length ?? 0) + 1;
+        const hasStops = (leg.stops?.length ?? 0) > 0;
+        const stopsOpen = openStops.has(i);
         return (
           <div key={i} className="tl-leg" style={{ "--line": color } as React.CSSProperties}>
             <div className="tl-station head">
@@ -355,7 +365,20 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
             </div>
             <div className="tl-line">
               <span className="tl-time">
-                <span className="tl-count">{count}駅</span>
+                {hasStops ? (
+                  <button
+                    type="button"
+                    className={`tl-count ${stopsOpen ? "open" : ""}`}
+                    onClick={() => toggle(i)}
+                    aria-expanded={stopsOpen}
+                    aria-label={`途中駅を${stopsOpen ? "閉じる" : "開く"}`}
+                  >
+                    <span className="tl-caret">{stopsOpen ? "▲" : "▼"}</span>
+                    {count}駅
+                  </button>
+                ) : (
+                  <span className="tl-count">{count}駅</span>
+                )}
               </span>
               <span className="tl-rail" />
               <span className="tl-body">
@@ -368,7 +391,7 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
                 </span>
               </span>
             </div>
-            {leg.stops?.map((st, j) => (
+            {stopsOpen && leg.stops?.map((st, j) => (
               <div key={j} className="tl-station">
                 <span className="tl-time">{hhmm(st.time)}</span>
                 <span className="tl-rail">

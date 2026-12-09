@@ -1,17 +1,29 @@
-import { useEffect, useState } from "react";
-import { loadDataset, type OdptDataset } from "./odpt";
+import { useEffect, useMemo, useState } from "react";
+import { demoDataset, demoTimetables } from "../demo/demoData";
+import { loadDataset, loadTrainTimetables, type Calendar, type OdptDataset } from "./odpt";
+import type { OdptTrainTimetable } from "./odptTypes";
 import type { Settings } from "./settings";
 
 export interface OdptState {
   ds?: OdptDataset;
   loading: boolean;
   error?: string;
+  /** デモ表示中（架空データ） */
+  demo: boolean;
+  loadTimetables: (railway: string, calendar: Calendar) => Promise<OdptTrainTimetable[]>;
 }
 
-export function useOdpt(settings: Settings): OdptState {
-  const [state, setState] = useState<OdptState>({ loading: false });
+export function useOdpt(settings: Settings, demo: boolean): OdptState {
+  const [state, setState] = useState<{ ds?: OdptDataset; loading: boolean; error?: string }>({ loading: false });
   const { odptKey, odptOperators } = settings;
+  const useDemo = demo && !odptKey;
+  const opsKey = odptOperators.join(",");
+
   useEffect(() => {
+    if (useDemo) {
+      setState({ ds: demoDataset(), loading: false });
+      return;
+    }
     if (!odptKey) {
       setState({ loading: false });
       return;
@@ -24,6 +36,16 @@ export function useOdpt(settings: Settings): OdptState {
     return () => {
       alive = false;
     };
-  }, [odptKey, odptOperators.join(",")]);
-  return state;
+  }, [odptKey, opsKey, useDemo]);
+
+  const loadTimetables = useMemo(
+    () =>
+      useDemo
+        ? async (railway: string) => demoTimetables(railway)
+        : (railway: string, calendar: Calendar) =>
+            loadTrainTimetables({ consumerKey: odptKey, operators: odptOperators }, railway, calendar),
+    [useDemo, odptKey, opsKey],
+  );
+
+  return { ...state, demo: useDemo, loadTimetables };
 }

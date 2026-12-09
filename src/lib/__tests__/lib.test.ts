@@ -162,3 +162,39 @@ describe("manual", () => {
     expect(findManual(m, "新宿", "中央線快速")).toHaveLength(0);
   });
 });
+
+describe("demo", () => {
+  it("デモデータで乗換を含む経路と号車が出る", async () => {
+    const { demoDataset, demoTimetables } = await import("../../demo/demoData");
+    const ds = demoDataset();
+    const fp = buildFootpaths(ds.stations);
+    const from = resolveStationIds(ds, "さくら");
+    const to = resolveStationIds(ds, "きた");
+    const rails = relevantRailways(ds, from, to, fp);
+    expect(rails.sort()).toEqual(["demo.Railway:A", "demo.Railway:B"]);
+    const [c] = findCourses(ds, rails.flatMap(demoTimetables), from, to, toMinutes("08:00"), 1, fp);
+    expect(c.transferCount).toBe(1);
+    expect(c.legs.map((l) => l.type)).toEqual(["train", "walk", "train"]);
+    const guides = guidesForCourse(c, ds, []);
+    expect(guides.map((g) => g.guides[0]?.elevatorCars)).toEqual([[5], [6]]);
+  });
+});
+
+describe("recent", () => {
+  it("重複を除いて新しい順に最大5件", async () => {
+    const { addRecent } = await import("../recent");
+    let list = [] as { from: string; to: string }[];
+    for (const n of ["a", "b", "c", "d", "e", "f"]) list = addRecent(list, { from: n, to: "z" });
+    list = addRecent(list, { from: "d", to: "z" });
+    expect(list.map((r) => r.from)).toEqual(["d", "f", "e", "c", "b"]);
+  });
+});
+
+describe("network errors", () => {
+  it("通信できないときに分かりやすいメッセージ", async () => {
+    const f = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    await expect(loadDataset({ consumerKey: "NET", operators: ["y"] }, f)).rejects.toThrow("接続できませんでした");
+  });
+});

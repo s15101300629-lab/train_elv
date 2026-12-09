@@ -30,10 +30,20 @@ export interface OdptDataset {
 type Fetcher = typeof fetch;
 
 async function getJson<T>(f: Fetcher, url: string): Promise<T> {
-  const res = await f(url);
-  if (res.status === 401 || res.status === 403) throw new Error("ODPTのアクセストークンが無効です。設定を確認してください。");
-  if (!res.ok) throw new Error(`ODPT APIエラー (${res.status})`);
-  return (await res.json()) as T;
+  let res: Response;
+  try {
+    res = await f(url);
+  } catch {
+    throw new Error("ODPTのサーバーに接続できませんでした。電波状況を確認して、もう一度お試しください。");
+  }
+  if (res.status === 401 || res.status === 403) throw new Error("ODPTのアクセストークンが無効です。「設定」で確認してください。");
+  if (res.status === 429) throw new Error("ODPTへのアクセスが集中しています。少し待ってからお試しください。");
+  if (!res.ok) throw new Error(`ODPTのサーバーでエラーが起きました（${res.status}）。時間をおいてお試しください。`);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new Error("ODPTから受け取ったデータを読み込めませんでした。");
+  }
 }
 
 function url(cfg: OdptConfig, type: string, params: Record<string, string>) {

@@ -39,7 +39,7 @@ export function StationTab({ settings, odpt, manual }: { settings: Settings; odp
             placeholder="例：神谷町"
           />
         </label>
-        {!settings.odptKey && (
+        {!settings.odptKey && !odpt.demo && (
           <p className="hint">ODPTのアクセストークンが未設定です。「設定」で登録すると東京メトロ・都営の号車データが使えます。</p>
         )}
       </div>

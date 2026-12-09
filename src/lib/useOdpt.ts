@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { demoDataset, demoTimetables } from "../demo/demoData";
-import { loadDataset, loadTrainTimetables, type Calendar, type OdptDataset } from "./odpt";
+import { demoDataset, demoFare, demoTimetables } from "../demo/demoData";
+import type { FareLookup } from "./fare";
+import { loadDataset, loadFaresFrom, loadTrainTimetables, type Calendar, type OdptDataset } from "./odpt";
 import type { OdptTrainTimetable } from "./odptTypes";
 import type { Settings } from "./settings";
 
@@ -11,6 +12,7 @@ export interface OdptState {
   /** デモ表示中（架空データ） */
   demo: boolean;
   loadTimetables: (railway: string, calendar: Calendar) => Promise<OdptTrainTimetable[]>;
+  fareLookup: FareLookup;
 }
 
 export function useOdpt(settings: Settings, demo: boolean): OdptState {
@@ -47,5 +49,21 @@ export function useOdpt(settings: Settings, demo: boolean): OdptState {
     [useDemo, odptKey, opsKey],
   );
 
-  return { ...state, demo: useDemo, loadTimetables };
+  const fareLookup = useMemo<FareLookup>(
+    () =>
+      useDemo
+        ? async (seg) => demoFare(seg.fromId, seg.toId)
+        : async (seg) => {
+            try {
+              const fares = await loadFaresFrom({ consumerKey: odptKey, operators: odptOperators }, seg.operator, seg.fromId);
+              const hit = fares.find((f) => f["odpt:fromStation"] === seg.fromId && f["odpt:toStation"] === seg.toId);
+              return hit?.["odpt:icCardFare"] ?? hit?.["odpt:ticketFare"];
+            } catch {
+              return undefined; // 運賃が取れなくても経路は表示する
+            }
+          },
+    [useDemo, odptKey, opsKey],
+  );
+
+  return { ...state, demo: useDemo, loadTimetables, fareLookup };
 }

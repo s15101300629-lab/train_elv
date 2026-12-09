@@ -8,9 +8,13 @@ const A_EAST = "demo.RailDirection:Higashi";
 const A_WEST = "demo.RailDirection:Nishi";
 const B_NORTH = "demo.RailDirection:Kita";
 const B_SOUTH = "demo.RailDirection:Minami";
+const C = "demo.Railway:C";
+const C_UP = "demo.RailDirection:CKita";
+const C_DOWN = "demo.RailDirection:CSakura";
 
 // A線（東西）: にし - さくら - なかまち - ひがし
 // B線（南北）: みなみ - なかまち - きた
+// C線（ななめ・本数少なめ）: さくら - もり - きた
 const stations: [string, string, string, number, number][] = [
   ["A.Nishi", "にし", A, 35.68, 139.7],
   ["A.Sakura", "さくら", A, 35.68, 139.71],
@@ -19,6 +23,9 @@ const stations: [string, string, string, number, number][] = [
   ["B.Minami", "みなみ", B, 35.67, 139.7201],
   ["B.Nakamachi", "なかまち", B, 35.6801, 139.7201],
   ["B.Kita", "きた", B, 35.69, 139.7201],
+  ["C.Sakura", "さくら", C, 35.6801, 139.7101],
+  ["C.Mori", "もり", C, 35.685, 139.715],
+  ["C.Kita", "きた", C, 35.6901, 139.72],
 ];
 
 function facility(id: string, items: [string, string, number, number[]][]): OdptStationFacility {
@@ -47,6 +54,8 @@ const facilities = [
   facility("B.Nakamachi", [[B, B_NORTH, 6, [2]], [B, B_SOUTH, 6, [5]]]),
   facility("B.Kita", [[B, B_SOUTH, 6, [6]]]),
   facility("B.Minami", [[B, B_NORTH, 6, [1]]]),
+  facility("C.Kita", [[C, C_DOWN, 4, [4]]]),
+  facility("C.Mori", [[C, C_UP, 4, [2]], [C, C_DOWN, 4, [3]]]),
 ];
 
 export function demoDataset(): OdptDataset {
@@ -61,8 +70,9 @@ export function demoDataset(): OdptDataset {
   return {
     stations: st,
     railways: new Map([
-      [A, { "owl:sameAs": A, "odpt:railwayTitle": { ja: "デモA線" }, "odpt:color": "#0ea5e9" }],
-      [B, { "owl:sameAs": B, "odpt:railwayTitle": { ja: "デモB線" }, "odpt:color": "#e11d48" }],
+      [A, { "owl:sameAs": A, "odpt:railwayTitle": { ja: "デモA線" }, "odpt:color": "#0ea5e9", "odpt:operator": "demo.Operator:A" }],
+      [B, { "owl:sameAs": B, "odpt:railwayTitle": { ja: "デモB線" }, "odpt:color": "#e11d48", "odpt:operator": "demo.Operator:B" }],
+      [C, { "owl:sameAs": C, "odpt:railwayTitle": { ja: "デモC線" }, "odpt:color": "#16a34a", "odpt:operator": "demo.Operator:C" }],
     ]),
     directions: new Map(
       [
@@ -70,6 +80,8 @@ export function demoDataset(): OdptDataset {
         [A_WEST, "にし"],
         [B_NORTH, "きた"],
         [B_SOUTH, "みなみ"],
+        [C_UP, "きた"],
+        [C_DOWN, "さくら"],
       ].map(([id, ja]) => [id, { "owl:sameAs": id, "odpt:railDirectionTitle": { ja } }]),
     ),
     facilities: new Map(facilities.map((f) => [f["owl:sameAs"], f])),
@@ -79,15 +91,18 @@ export function demoDataset(): OdptDataset {
 
 const pad = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** 5時～24時台、A線は6分おき・B線は8分おき。駅間は2～3分 */
+/** 5時～24時台、A線は6分おき・B線は8分おき（駅間3分）、C線は12分おき（駅間8分） */
 export function demoTimetables(railway: string): OdptTrainTimetable[] {
   const def =
     railway === A
       ? { every: 6, routes: [[A_EAST, ["A.Nishi", "A.Sakura", "A.Nakamachi", "A.Higashi"]], [A_WEST, ["A.Higashi", "A.Nakamachi", "A.Sakura", "A.Nishi"]]] as const }
       : railway === B
         ? { every: 8, routes: [[B_NORTH, ["B.Minami", "B.Nakamachi", "B.Kita"]], [B_SOUTH, ["B.Kita", "B.Nakamachi", "B.Minami"]]] as const }
-        : undefined;
+        : railway === C
+          ? { every: 12, hop: 8, routes: [[C_UP, ["C.Sakura", "C.Mori", "C.Kita"]], [C_DOWN, ["C.Kita", "C.Mori", "C.Sakura"]]] as const }
+          : undefined;
   if (!def) return [];
+  const hop: number = ("hop" in def && def.hop) || 3;
   const out: OdptTrainTimetable[] = [];
   for (const [dir, stops] of def.routes) {
     for (let t = 5 * 60; t < 24 * 60 + 30; t += def.every) {
@@ -99,11 +114,20 @@ export function demoTimetables(railway: string): OdptTrainTimetable[] {
         "odpt:destinationStation": [stops[stops.length - 1]],
         "odpt:trainTimetableObject": stops.map((s, i) =>
           i === stops.length - 1
-            ? { "odpt:arrivalStation": s, "odpt:arrivalTime": pad(t + i * 3) }
-            : { "odpt:departureStation": s, "odpt:departureTime": pad(t + i * 3) },
+            ? { "odpt:arrivalStation": s, "odpt:arrivalTime": pad(t + i * hop) }
+            : { "odpt:departureStation": s, "odpt:departureTime": pad(t + i * hop) },
         ),
       });
     }
   }
   return out;
+}
+
+/** デモ用の運賃（架空）：駅間の距離に応じて 150円～ */
+export function demoFare(fromId: string, toId: string): number | undefined {
+  const a = stations.find((s) => s[0] === fromId);
+  const b = stations.find((s) => s[0] === toId);
+  if (!a || !b) return undefined;
+  const km = Math.hypot(a[3] - b[3], a[4] - b[4]) * 100;
+  return 150 + Math.round(km) * 20;
 }

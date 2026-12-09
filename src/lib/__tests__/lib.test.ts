@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { buildCarGuides, formatCars } from "../carPosition";
 import { externalSearchUrl, hhmm, toMinutes } from "../route";
-import { buildConnections, buildFootpaths, findCourses, relevantRailways, resolveStationIds } from "../router";
+import {
+  buildConnections,
+  buildFootpaths,
+  findPatterns,
+  prepare,
+  previousDepartAt,
+  relevantRailways,
+  resolveStationIds,
+  type Footpath,
+} from "../router";
+import type { OdptDataset } from "../odpt";
+import type { OdptTrainTimetable } from "../odptTypes";
+
+/** テスト用: 経路パターンを到着の早い順に */
+function findCourses(ds: OdptDataset, tts: OdptTrainTimetable[], from: string[], to: string[], t: number, _n: number, fp: Map<string, Footpath[]>) {
+  return findPatterns(ds, prepare(tts), from, to, t, fp);
+}
 import { guidesForCourse } from "../guides";
 import { findManual, parseCars, type ManualEntry } from "../manual";
 import { loadDataset, matchRailway, normalizeName, searchStations } from "../odpt";
@@ -88,9 +104,9 @@ describe("router", () => {
     expect(conns[0]).toMatchObject({ dep: toMinutes("23:58"), arr: 24 * 60 + 20 });
   });
 
-  it("直通の経路を出発時刻順に返す", () => {
+  it("直通の経路（同じ通り方は1件にまとめる）", () => {
     const cs = findCourses(ds, timetables, resolveStationIds(ds, "仲御徒町"), resolveStationIds(ds, "神谷町"), toMinutes("11:03"), 2, fp);
-    expect(cs.map((c) => [hhmm(c.departure), hhmm(c.arrival)])).toEqual([["11:12", "11:32"], ["11:22", "11:42"]]);
+    expect(cs.map((c) => [hhmm(c.departure), hhmm(c.arrival)])).toEqual([["11:12", "11:32"]]);
     expect(cs[0].legs[0]).toMatchObject({ lineName: "日比谷線", destination: "神谷町", trainType: "各停", from: "仲御徒町", to: "神谷町" });
     expect(cs[0].transferCount).toBe(0);
   });
@@ -111,6 +127,14 @@ describe("router", () => {
       ["train", "上野", "渋谷", "11:08", "11:38"],
     ]);
     expect(c.transferCount).toBe(1);
+  });
+
+  it("1本前の出発時刻をさかのぼって探す", () => {
+    const ctx = prepare(timetables);
+    const from = resolveStationIds(ds, "仲御徒町");
+    const to = resolveStationIds(ds, "神谷町");
+    expect(previousDepartAt(ds, ctx, from, to, toMinutes("11:22"), fp)).toBe(toMinutes("11:12"));
+    expect(previousDepartAt(ds, ctx, from, to, toMinutes("11:02"), fp)).toBeUndefined();
   });
 
   it("逆方向の列車しかない区間は見つからない", () => {
@@ -164,18 +188,32 @@ describe("manual", () => {
 });
 
 describe("demo", () => {
-  it("デモデータで乗換を含む経路と号車が出る", async () => {
-    const { demoDataset, demoTimetables } = await import("../../demo/demoData");
+  it("デモデータで複数パターン（直通と乗換あり）と運賃・バッジ・号車が出る", async () => {
+    const { demoDataset, demoTimetables, demoFare } = await import("../../demo/demoData");
+    const { courseFare } = await import("../fare");
+    const { sortCourses, badgesFor } = await import("../sort");
     const ds = demoDataset();
     const fp = buildFootpaths(ds.stations);
     const from = resolveStationIds(ds, "さくら");
     const to = resolveStationIds(ds, "きた");
     const rails = relevantRailways(ds, from, to, fp);
-    expect(rails.sort()).toEqual(["demo.Railway:A", "demo.Railway:B"]);
-    const [c] = findCourses(ds, rails.flatMap(demoTimetables), from, to, toMinutes("08:00"), 1, fp);
-    expect(c.transferCount).toBe(1);
-    expect(c.legs.map((l) => l.type)).toEqual(["train", "walk", "train"]);
-    const guides = guidesForCourse(c, ds, []);
+    expect(rails.sort()).toEqual(["demo.Railway:A", "demo.Railway:B", "demo.Railway:C"]);
+    const cs = findCourses(ds, rails.flatMap(demoTimetables), from, to, toMinutes("08:00"), 0, fp);
+    expect(cs.length).toBeGreaterThanOrEqual(2);
+    const withFare = await Promise.all(cs.map(async (c) => ({ ...c, fare: await courseFare(c, async (seg) => demoFare(seg.fromId, seg.toId)) })));
+    // 8:00発: C線直通 8:00→8:16、A線→B線 8:03→8:18
+    const fast = sortCourses(withFare, "time")[0];
+    const easy = sortCourses(withFare, "transfer")[0];
+    expect(fast.legs[0].lineName).toBe("デモC線");
+    expect(easy).toBe(fast);
+    const transfer = withFare.find((c) => c.transferCount === 1)!;
+    expect(transfer.legs.map((l) => l.type)).toEqual(["train", "walk", "train"]);
+    expect(withFare.every((c) => typeof c.fare === "number")).toBe(true);
+    const b = badgesFor(withFare);
+    expect(b.get(fast)).toEqual(expect.arrayContaining(["time", "transfer"]));
+    const cheapest = sortCourses(withFare, "fare")[0];
+    expect(b.get(cheapest)).toContain("fare");
+    const guides = guidesForCourse(transfer, ds, []);
     expect(guides.map((g) => g.guides[0]?.elevatorCars)).toEqual([[5], [6]]);
   });
 });
@@ -196,5 +234,41 @@ describe("network errors", () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
     await expect(loadDataset({ consumerKey: "NET", operators: ["y"] }, f)).rejects.toThrow("接続できませんでした");
+  });
+});
+
+describe("calendar", async () => {
+  const { calendarFor, japaneseHolidays } = await import("../calendar");
+  it("祝日・振替休日・国民の休日", () => {
+    const h = japaneseHolidays(2026);
+    // 2026年: 成人の日 1/12、春分 3/20、5/6 振替休日、敬老の日 9/21、国民の休日 9/22、秋分 9/23
+    for (const d of ["2026-01-12", "2026-03-20", "2026-05-06", "2026-09-21", "2026-09-22", "2026-09-23", "2026-11-23"]) expect(h.has(d)).toBe(true);
+    expect(h.has("2026-05-07")).toBe(false);
+  });
+  it("ダイヤを自動判定する", () => {
+    expect(calendarFor("2026-12-09").calendar).toBe("odpt.Calendar:Weekday"); // 水曜
+    expect(calendarFor("2026-12-12").calendar).toBe("odpt.Calendar:SaturdayHoliday"); // 土曜
+    expect(calendarFor("2026-11-23").label).toContain("祝日"); // 勤労感謝の日（月）
+    expect(calendarFor("2026-12-30").label).toContain("年末年始");
+    expect(calendarFor("2026-12-14", "01:30").calendar).toBe("odpt.Calendar:SaturdayHoliday"); // 月曜1時台は日曜の運行日
+  });
+});
+
+describe("fare", async () => {
+  const { courseFare, fareSegments, METRO, TOEI } = await import("../fare");
+  const leg = (operator: string, fromId: string, toId: string) => ({ type: "train" as const, lineName: "", operator, fromId, toId, from: "", to: "", departure: 0, arrival: 0 });
+  it("同じ事業者は通し運賃、メトロ⇔都営は乗継割引", async () => {
+    const legs = [leg(METRO, "m1", "m2"), { type: "walk" as const, lineName: "", from: "", to: "", departure: 0, arrival: 0 }, leg(METRO, "m2", "m3"), leg(TOEI, "t1", "t2")];
+    expect(fareSegments(legs)).toEqual([
+      { operator: METRO, fromId: "m1", toId: "m3" },
+      { operator: TOEI, fromId: "t1", toId: "t2" },
+    ]);
+    const table: Record<string, number> = { "m1>m3": 209, "t1>t2": 220 };
+    const fare = await courseFare({ legs, departure: 0, arrival: 0, minutes: 0, transferCount: 2 }, async (s) => table[`${s.fromId}>${s.toId}`]);
+    expect(fare).toBe(209 + 220 - 70);
+  });
+  it("1区間でも運賃が分からなければ undefined", async () => {
+    const legs = [leg(METRO, "a", "b")];
+    expect(await courseFare({ legs, departure: 0, arrival: 0, minutes: 0, transferCount: 0 }, async () => undefined)).toBeUndefined();
   });
 });

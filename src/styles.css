@@ -116,9 +116,30 @@ button { font: inherit; cursor: pointer; }
 .badges { display: flex; gap: 3px; }
 .line-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .line-chip { font-size: .72rem; border-left: 4px solid; padding: 0 6px; background: var(--bg); border-radius: 3px; }
-.course.open .legs { padding: 0 14px 12px; }
 .fare-note { border: 0 !important; font-size: .75rem; }
-.stops { margin: 2px 0 4px 12px; font-size: .85rem; }
-.stops summary { color: var(--accent); cursor: pointer; }
-.stops ul { list-style: none; padding: 4px 0 0 8px; margin: 0; border-left: 2px dotted var(--border); }
-.stops li { padding: 1px 0; }
+
+/* 経路詳細：縦の路線図 */
+.timeline { padding: 0 10px 12px; border-top: 1px solid var(--border); }
+.tl-summary { display: flex; gap: 10px; align-items: center; padding: 10px 4px; font-weight: 600; }
+.tag-ic { font-size: .72rem; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--muted); }
+.tl-leg, .timeline { --line: #94a3b8; }
+.tl-station, .tl-line, .tl-walk, .tl-guide { display: grid; grid-template-columns: 52px 28px 1fr; align-items: center; }
+.tl-time { text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .95rem; }
+.tl-time.strong { color: var(--accent); font-weight: 700; font-size: 1.05rem; }
+.tl-rail { position: relative; align-self: stretch; display: flex; align-items: center; justify-content: center; min-height: 34px; }
+.tl-rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; transform: translateX(-50%); background: var(--line); }
+.tl-station.head:first-child .tl-rail::before { top: 50%; }
+.tl-rail.end::before { bottom: 50%; }
+.tl-rail.none::before, .tl-rail.walk::before { display: none; }
+.tl-rail.walk { border-left: 3px dotted var(--border); margin-left: 12px; }
+.tl-dot { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--card); border: 3px solid var(--line); }
+.tl-mark { position: relative; background: var(--line); color: #fff; font-size: .72rem; font-weight: 700; border-radius: 4px; padding: 2px 4px; line-height: 1; }
+.tl-body { padding-left: 8px; min-width: 0; }
+.tl-name { font-size: 1rem; padding: 6px 0 6px 8px; }
+.tl-name.strong { font-weight: 700; font-size: 1.1rem; }
+.tl-station.head { background: var(--bg); border-radius: 8px; }
+.tl-line .tl-body { display: flex; flex-direction: column; padding: 10px 0 10px 8px; }
+.tl-linename { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.tl-count { display: inline-block; border: 2px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 2px 6px; font-size: .78rem; font-weight: 700; }
+.tl-walk .tl-body { padding: 8px 0 8px 8px; }
+.tl-guide .tl-body { padding: 4px 0 8px 0; }

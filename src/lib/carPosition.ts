@@ -5,7 +5,7 @@ import type {
 
 export interface FacilitySummary {
   id: string;
-  kind: "elevator" | "escalator" | "other";
+  kind: "elevator" | "escalator" | "stairs" | "other";
   label: string; // 例: "エレベーター（改札階～ホーム）"
 }
 
@@ -19,6 +19,7 @@ export interface CarInfo {
   carNumber: number;
   elevators: FacilitySummary[];
   escalators: FacilitySummary[];
+  stairs: FacilitySummary[];
   transfers: TransferSummary[];
   surroundingArea: string[];
 }
@@ -37,13 +38,16 @@ export function facilityKind(f: Pick<OdptBarrierfreeFacility, "@type" | "owl:sam
   const cat = f["odpt:categoryName"] ?? "";
   if (type === "ug:Elevator" || /\.Elevator\./i.test(id) || cat.includes("エレベーター")) return "elevator";
   if (type === "ug:Escalator" || /\.Escalator\./i.test(id) || cat.includes("エスカレーター")) return "escalator";
+  if (/Stair/i.test(type) || /\.Stairs?\./i.test(id) || cat.includes("階段")) return "stairs";
   return "other";
 }
 
 /** 施設ID（owl:sameAs）だけからでも種別を推定する（駅施設一覧に詳細がない場合用） */
 function summarize(id: string, detail?: OdptBarrierfreeFacility): FacilitySummary {
   const kind = facilityKind(detail ?? { "owl:sameAs": id });
-  const base = detail?.["odpt:categoryName"] ?? (kind === "elevator" ? "エレベーター" : kind === "escalator" ? "エスカレーター" : "設備");
+  const base =
+    detail?.["odpt:categoryName"] ??
+    (kind === "elevator" ? "エレベーター" : kind === "escalator" ? "エスカレーター" : kind === "stairs" ? "階段" : "設備");
   const place = detail?.["odpt:placeName"] ?? detail?.["odpt:locatedAreaName"];
   return { id, kind, label: place ? `${base}（${place}）` : base };
 }
@@ -75,6 +79,7 @@ export function buildCarGuides(facility: OdptStationFacility, railway?: string):
           carNumber: i + 1,
           elevators: [],
           escalators: [],
+          stairs: [],
           transfers: [],
           surroundingArea: [],
         })),
@@ -87,6 +92,7 @@ export function buildCarGuides(facility: OdptStationFacility, railway?: string):
       const s = summarize(id, details.get(id));
       if (s.kind === "elevator" && !car.elevators.some((e) => e.id === id)) car.elevators.push(s);
       if (s.kind === "escalator" && !car.escalators.some((e) => e.id === id)) car.escalators.push(s);
+      if (s.kind === "stairs" && !car.stairs.some((e) => e.id === id)) car.stairs.push(s);
     }
     for (const t of p["odpt:transferInformation"] ?? []) {
       if (!t["odpt:railway"]) continue;

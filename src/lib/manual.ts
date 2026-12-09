@@ -2,11 +2,18 @@
 // 端末の localStorage に保存し、JSON で書き出し/読み込みできる。
 import { normalizeName } from "./odpt";
 
-export interface ManualEntry {
-  id: string;
+/** 駅・路線・方面ごとの、番線・開くドア・先頭号車の情報（ODPTにないので手入力やデモで補う） */
+export interface PlatformExtra {
   station: string; // 駅名 例: "神谷町"
   line: string; // 路線名 例: "日比谷線"
   direction: string; // 方面 例: "中目黒方面"（空なら両方向共通）
+  platform?: string; // 番線 例: "2"
+  doorSide?: "left" | "right"; // この駅で開くドア（進行方向に向かって）
+  front?: "first" | "last"; // 進行方向の先頭が 1号車 か 最後尾の号車 か
+}
+
+export interface ManualEntry extends PlatformExtra {
+  id: string;
   carComposition: number;
   elevatorCars: number[];
   note?: string; // 例: "ホーム中央の改札階行き"
@@ -50,4 +57,38 @@ export function findManual(entries: ManualEntry[], station: string, lineName?: s
   return entries.filter(
     (e) => normalizeName(e.station) === s && (!line || line.includes(e.line.normalize("NFKC"))),
   );
+}
+
+/** 方面の文字（"中目黒方面" など）が、行き先や方面名のどれかと合うか。空なら両方向共通 */
+function directionMatches(direction: string, candidates: (string | undefined)[]): boolean {
+  const d = normalizeName(direction.replace(/方面$/, ""));
+  if (!d) return true;
+  return candidates.some((c) => {
+    const n = c ? normalizeName(c.replace(/方面$/, "")) : "";
+    return !!n && (n === d || n.includes(d) || d.includes(n));
+  });
+}
+
+/**
+ * 駅・路線・方面に合う番線などの情報をまとめる（方面が一致するものを優先し、足りない項目は共通の登録で補う）。
+ */
+export function findExtra(
+  entries: PlatformExtra[],
+  station: string,
+  lineName: string,
+  directions: (string | undefined)[],
+): Omit<PlatformExtra, "station" | "line" | "direction"> {
+  const s = normalizeName(station);
+  const line = lineName.normalize("NFKC");
+  const hits = entries.filter(
+    (e) => normalizeName(e.station) === s && line.includes(e.line.normalize("NFKC")) && directionMatches(e.direction, directions),
+  );
+  hits.sort((a, b) => (b.direction ? 1 : 0) - (a.direction ? 1 : 0));
+  const out: Omit<PlatformExtra, "station" | "line" | "direction"> = {};
+  for (const h of hits) {
+    out.platform ??= h.platform || undefined;
+    out.doorSide ??= h.doorSide;
+    out.front ??= h.front;
+  }
+  return out;
 }

@@ -19,6 +19,9 @@ export interface Leg {
   type: "train" | "walk";
   from: string;
   to: string;
+  /** 発車番線・到着番線（データがある場合） */
+  departurePlatform?: string;
+  arrivalPlatform?: string;
   /** 途中駅（乗車駅・降車駅を除く） */
   stops?: { name: string; time: number }[];
   departure: number; // 0:00 からの分（翌日は 24*60 以上）

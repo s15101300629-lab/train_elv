@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { demoDataset, demoFare, demoTimetables } from "../demo/demoData";
+import { demoDataset, demoExtras, demoFare, demoTimetables } from "../demo/demoData";
+import type { PlatformExtra } from "./manual";
 import type { FareLookup } from "./fare";
 import { loadDataset, loadFaresFrom, loadTrainTimetables, type Calendar, type OdptDataset } from "./odpt";
 import type { OdptTrainTimetable } from "./odptTypes";
@@ -13,6 +14,8 @@ export interface OdptState {
   demo: boolean;
   loadTimetables: (railway: string, calendar: Calendar) => Promise<OdptTrainTimetable[]>;
   fareLookup: FareLookup;
+  /** 番線・開くドア・先頭号車の補足（デモのみ。実データでは手入力を使う） */
+  extras: PlatformExtra[];
 }
 
 export function useOdpt(settings: Settings, demo: boolean): OdptState {
@@ -65,5 +68,7 @@ export function useOdpt(settings: Settings, demo: boolean): OdptState {
     [useDemo, odptKey, opsKey],
   );
 
-  return { ...state, demo: useDemo, loadTimetables, fareLookup };
+  const extras = useMemo(() => (useDemo ? demoExtras() : []), [useDemo]);
+
+  return { ...state, demo: useDemo, loadTimetables, fareLookup, extras };
 }

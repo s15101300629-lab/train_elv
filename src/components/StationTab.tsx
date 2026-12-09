@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { guidesForStation, guidesFromManual } from "../lib/guides";
-import { findManual, type ManualEntry } from "../lib/manual";
+import { findExtra, findManual, type ManualEntry } from "../lib/manual";
 import { groupByName, normalizeName, searchStations } from "../lib/odpt";
 import type { OdptStation } from "../lib/odptTypes";
 import type { Settings } from "../lib/settings";
 import type { OdptState } from "../lib/useOdpt";
-import { CarStrip } from "./CarStrip";
+import { BoardingDiagram, Legend } from "./Boarding";
 
 export function StationTab({ settings, odpt, manual }: { settings: Settings; odpt: OdptState; manual: ManualEntry[] }) {
   const [query, setQuery] = useState("");
@@ -68,7 +68,16 @@ export function StationTab({ settings, odpt, manual }: { settings: Settings; odp
             const all = [...odptGuides, ...manualGuides];
             if (!all.length)
               return <p className="hint">この駅の号車データは未登録です（「手入力」タブで追加できます）。</p>;
-            return all.map((g) => <CarStrip key={g.key} guide={g} />);
+            const extras = [...manual, ...odpt.extras];
+            return (
+              <>
+                <Legend />
+                {all.map((g) => {
+                  const front = g.front ?? findExtra(extras, current, g.railwayName, [g.directionName]).front;
+                  return <BoardingDiagram key={g.key} guide={{ ...g, front }} />;
+                })}
+              </>
+            );
           })()}
           {groups.get(current)?.length ? (
             <p className="hint">

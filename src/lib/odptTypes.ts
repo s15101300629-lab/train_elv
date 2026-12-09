@@ -70,6 +70,8 @@ export interface OdptTrainTimetableObject {
   "odpt:departureStation"?: string;
   "odpt:arrivalTime"?: string;
   "odpt:arrivalStation"?: string;
+  /** 番線（提供している事業者のみ） */
+  "odpt:platformNumber"?: string;
 }
 
 export interface OdptTrainTimetable {

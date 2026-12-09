@@ -17,7 +17,7 @@ import {
 } from "../lib/router";
 import { badgesFor, sortCourses, type SortKey } from "../lib/sort";
 import type { OdptState } from "../lib/useOdpt";
-import { CarStrip } from "./CarStrip";
+import { BoardingMini, BoardingSheet } from "./Boarding";
 
 function nowParts() {
   const d = new Date();
@@ -319,9 +319,11 @@ function CourseItem({
 
 /** 乗換案内のような縦の路線図で、全駅の時刻と駅名を並べる */
 function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptState; manual: ManualEntry[] }) {
-  const legGuides = guidesForCourse(course, odpt.ds, manual);
+  const legGuides = guidesForCourse(course, odpt.ds, manual, odpt.extras);
   const rides = course.legs.filter((l) => l.type === "train");
   const [openStops, setOpenStops] = useState<Set<number>>(new Set());
+  const [sheetLeg, setSheetLeg] = useState<number | null>(null);
+  const sheet = sheetLeg !== null ? legGuides.find((g) => g.leg === course.legs[sheetLeg]) : undefined;
   const toggle = (i: number) =>
     setOpenStops((prev) => {
       const next = new Set(prev);
@@ -363,6 +365,15 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
               </span>
               <span className="tl-body tl-name strong">{leg.from}</span>
             </div>
+            {lg?.departurePlatform && (
+              <div className="tl-plat">
+                <span className="tl-time" />
+                <span className="tl-rail" />
+                <span className="tl-body">
+                  発 <b>{lg.departurePlatform}</b> 番線
+                </span>
+              </div>
+            )}
             <div className="tl-line">
               <span className="tl-time">
                 {hasStops ? (
@@ -389,6 +400,14 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
                   {leg.trainType ? `${leg.trainType} ` : ""}
                   {leg.destination ? `${leg.destination}行` : ""}
                 </span>
+                {lg && lg.guides.length > 0 && (
+                  <span className="mini-list">
+                    {lg.guides.map((g) => (
+                      <BoardingMini key={g.key} guide={g} onOpen={() => setSheetLeg(i)} />
+                    ))}
+                  </span>
+                )}
+                {lg && lg.guides.length === 0 && <span className="hint">{leg.to}駅の号車データは未登録（「手入力」タブで追加できます）</span>}
               </span>
             </div>
             {stopsOpen && leg.stops?.map((st, j) => (
@@ -407,30 +426,32 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
               </span>
               <span className="tl-body tl-name strong">{leg.to}</span>
             </div>
-            {lg && (
-              <div className="tl-guide">
+            {lg && (lg.arrivalPlatform || lg.doorSide) && (
+              <div className="tl-plat">
                 <span className="tl-time" />
                 <span className="tl-rail none" />
                 <span className="tl-body">
-                  {lg.guides.length > 0 ? (
-                    <div className="leg-guides">
-                      <p className="muted">
-                        {leg.to}駅でエレベーターに近い号車
-                        {lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
-                      </p>
-                      {lg.guides.map((g) => (
-                        <CarStrip key={g.key} guide={g} compact />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="hint">{leg.to}駅の号車データは未登録です（「手入力」タブで追加できます）。</p>
+                  {lg.arrivalPlatform && (
+                    <>
+                      着 <b>{lg.arrivalPlatform}</b> 番線
+                    </>
                   )}
+                  {lg.doorSide && <span className="door-tag">{lg.doorSide === "left" ? "左側ドア" : "右側ドア"}</span>}
                 </span>
               </div>
             )}
           </div>
         );
       })}
+      {sheet && (
+        <BoardingSheet
+          title={`${sheet.leg.lineName}${sheet.leg.destination ? ` ${sheet.leg.destination}行` : ""}`}
+          subtitle={`${sheet.leg.from} → ${sheet.leg.to}`}
+          guides={sheet.guides}
+          note={sheet.directionMatched ? undefined : "乗る方面のデータがないため、同じ路線の別方面も表示しています（終点駅などでは同じホームです）。"}
+          onClose={() => setSheetLeg(null)}
+        />
+      )}
       {course.fare !== undefined && <p className="fare-note muted">運賃はIC運賃の目安です（メトロ⇔都営の乗継割引を反映）。</p>}
     </div>
   );

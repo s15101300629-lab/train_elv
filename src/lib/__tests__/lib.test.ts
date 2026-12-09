@@ -19,8 +19,9 @@ function findCourses(ds: OdptDataset, tts: OdptTrainTimetable[], from: string[],
   return findPatterns(ds, prepare(tts), from, to, t, fp);
 }
 import { guidesForCourse } from "../guides";
-import { findManual, parseCars, type ManualEntry } from "../manual";
+import { findExtra, findManual, parseCars, type ManualEntry, type PlatformExtra } from "../manual";
 import { loadDataset, matchRailway, normalizeName, searchStations } from "../odpt";
+import { demoDataset } from "../../demo/demoData";
 import { dataset, facility, networkDataset, timetables } from "./fixtures";
 
 describe("buildCarGuides", () => {
@@ -216,6 +217,39 @@ describe("demo", () => {
     expect(b.get(cheapest)).toContain("fare");
     const guides = guidesForCourse(transfer, ds, []);
     expect(guides.map((g) => g.guides[0]?.elevatorCars)).toEqual([[5], [6]]);
+    // 番線・ドア・進行方向（デモの補足情報）
+    const { demoExtras } = await import("../../demo/demoData");
+    const lg = guidesForCourse(easy, ds, [], demoExtras());
+    expect(lg[0].departurePlatform).toBeTruthy();
+    expect(lg[0].arrivalPlatform).toBe("1");
+    expect(["left", "right"]).toContain(lg[0].doorSide);
+    expect(lg[0].guides[0].front).toBe("first");
+    // 階段・エスカレーターも号車ごとに出る
+    const cars = lg[0].guides[0].cars!;
+    expect(cars.some((c) => c.stairs.length)).toBe(true);
+    expect(cars.some((c) => c.escalators.length)).toBe(true);
+  });
+
+  it("時刻表に番線があればそれを使う", () => {
+    const ds = demoDataset();
+    const course = {
+      departure: 0, arrival: 10, minutes: 10, transferCount: 0,
+      legs: [{ type: "train" as const, lineName: "デモA線", from: "にし", to: "ひがし", departure: 0, arrival: 10, departurePlatform: "9", arrivalPlatform: "8" }],
+    };
+    const lg = guidesForCourse(course as any, ds, [], [{ station: "ひがし", line: "デモA線", direction: "", platform: "1" }]);
+    expect(lg[0]).toMatchObject({ departurePlatform: "9", arrivalPlatform: "8" });
+  });
+});
+
+describe("findExtra", () => {
+  const extras: PlatformExtra[] = [
+    { station: "上野", line: "日比谷線", direction: "", platform: "1", front: "first" },
+    { station: "上野", line: "日比谷線", direction: "中目黒方面", platform: "2", doorSide: "left" },
+  ];
+  it("方面が合うものを優先し、無い項目は共通の値で補う", () => {
+    expect(findExtra(extras, "上野", "東京メトロ日比谷線", ["中目黒"])).toEqual({ platform: "2", doorSide: "left", front: "first" });
+    expect(findExtra(extras, "上野", "日比谷線", ["北千住"])).toEqual({ platform: "1", front: "first" });
+    expect(findExtra(extras, "神谷町", "日比谷線", [])).toEqual({});
   });
 });
 

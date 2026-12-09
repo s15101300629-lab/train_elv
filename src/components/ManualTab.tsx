@@ -1,15 +1,15 @@
 import { useRef, useState } from "react";
 import { guidesFromManual } from "../lib/guides";
 import { isEntry, parseCars, type ManualEntry } from "../lib/manual";
-import { CarStrip } from "./CarStrip";
+import { BoardingDiagram } from "./Boarding";
 
-const empty = { station: "", line: "", direction: "", carComposition: "10", cars: "", note: "" };
+const empty = { station: "", line: "", direction: "", carComposition: "10", cars: "", note: "", platform: "", doorSide: "", front: "" };
 
 export function ManualTab({ entries, onChange }: { entries: ManualEntry[]; onChange: (e: ManualEntry[]) => void }) {
   const [form, setForm] = useState(empty);
   const [message, setMessage] = useState<string>();
   const fileRef = useRef<HTMLInputElement>(null);
-  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
   function add(e: React.FormEvent) {
@@ -28,6 +28,9 @@ export function ManualTab({ entries, onChange }: { entries: ManualEntry[]; onCha
       carComposition: composition,
       elevatorCars: cars,
       note: form.note.trim() || undefined,
+      platform: form.platform.trim() || undefined,
+      doorSide: form.doorSide === "left" || form.doorSide === "right" ? form.doorSide : undefined,
+      front: form.front === "first" || form.front === "last" ? form.front : undefined,
     };
     onChange([...entries, entry]);
     setForm({ ...empty, line: form.line, direction: form.direction, carComposition: form.carComposition });
@@ -86,6 +89,28 @@ export function ManualTab({ entries, onChange }: { entries: ManualEntry[]; onCha
             <input value={form.cars} onChange={set("cars")} placeholder="例：3,8" required />
           </label>
         </div>
+        <div className="row">
+          <label>
+            番線（任意）
+            <input value={form.platform} onChange={set("platform")} placeholder="例：2" inputMode="numeric" />
+          </label>
+          <label>
+            降りるときのドア
+            <select value={form.doorSide} onChange={set("doorSide")}>
+              <option value="">不明</option>
+              <option value="left">左側</option>
+              <option value="right">右側</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          進行方向の先頭
+          <select value={form.front} onChange={set("front")}>
+            <option value="">不明</option>
+            <option value="first">1号車が先頭</option>
+            <option value="last">最後尾の号車（{form.carComposition || "n"}号車）が先頭</option>
+          </select>
+        </label>
         <label>
           メモ（任意）
           <input value={form.note} onChange={set("note")} placeholder="例：南口改札へ直結" />
@@ -125,8 +150,14 @@ export function ManualTab({ entries, onChange }: { entries: ManualEntry[]; onCha
                 削除
               </button>
             </div>
+            {(e.platform || e.doorSide) && (
+              <p className="muted">
+                {e.platform ? `${e.platform}番線 ` : ""}
+                {e.doorSide ? (e.doorSide === "left" ? "左側ドア" : "右側ドア") : ""}
+              </p>
+            )}
             {guidesFromManual([e]).map((g) => (
-              <CarStrip key={g.key} guide={g} compact />
+              <BoardingDiagram key={g.key} guide={g} />
             ))}
           </div>
         ))}

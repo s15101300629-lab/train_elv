@@ -1,6 +1,7 @@
 import type {
   LangMap,
   OdptRailDirection,
+  OdptRailwayFare,
   OdptRailway,
   OdptStation,
   OdptStationFacility,
@@ -119,6 +120,23 @@ export function loadTrainTimetables(
     );
     p.catch(() => ttCache.delete(key));
     ttCache.set(key, p);
+  }
+  return p;
+}
+
+const fareCache = new Map<string, Promise<OdptRailwayFare[]>>();
+
+/** ある駅から各駅までの運賃（事業者内） */
+export function loadFaresFrom(cfg: OdptConfig, operator: string, fromStation: string, f: Fetcher = fetch): Promise<OdptRailwayFare[]> {
+  const key = `${cfg.consumerKey}|${fromStation}`;
+  let p = fareCache.get(key);
+  if (!p) {
+    p = getJson<OdptRailwayFare[]>(
+      f,
+      url(cfg, "odpt:RailwayFare", { "odpt:operator": operator, "odpt:fromStation": fromStation }),
+    );
+    p.catch(() => fareCache.delete(key));
+    fareCache.set(key, p);
   }
   return p;
 }

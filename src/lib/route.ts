@@ -10,6 +10,9 @@ export interface RouteQuery {
 export interface Leg {
   lineName: string;
   railwayId?: string;
+  operator?: string;
+  fromId?: string;
+  toId?: string;
   railDirectionId?: string;
   destination?: string; // 行き先駅名
   trainType?: string; // 各停・急行など
@@ -27,6 +30,8 @@ export interface Course {
   arrival: number;
   minutes: number;
   transferCount: number;
+  /** IC運賃（円）。取得できなければ undefined */
+  fare?: number;
 }
 
 export function hhmm(min?: number): string {

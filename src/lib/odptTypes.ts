@@ -88,3 +88,12 @@ export interface OdptTrainType {
   "dc:title"?: string;
   "odpt:trainTypeTitle"?: LangMap;
 }
+
+export interface OdptRailwayFare {
+  "owl:sameAs"?: string;
+  "odpt:operator"?: string;
+  "odpt:fromStation": string;
+  "odpt:toStation": string;
+  "odpt:ticketFare"?: number;
+  "odpt:icCardFare"?: number;
+}

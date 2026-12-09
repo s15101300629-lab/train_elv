@@ -1,10 +1,21 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { calendarFor } from "../lib/calendar";
+import { courseFare } from "../lib/fare";
 import { guidesForCourse } from "../lib/guides";
 import type { ManualEntry } from "../lib/manual";
-import { stationName, type Calendar } from "../lib/odpt";
+import { stationName } from "../lib/odpt";
 import { addRecent, loadRecent, saveRecent, type RecentRoute } from "../lib/recent";
 import { externalSearchUrl, hhmm, type Course, type RouteQuery } from "../lib/route";
-import { buildFootpaths, findCourses, relevantRailways, resolveStationIds } from "../lib/router";
+import {
+  buildFootpaths,
+  findPatterns,
+  prepare,
+  previousDepartAt,
+  relevantRailways,
+  resolveStationIds,
+  type SearchContext,
+} from "../lib/router";
+import { badgesFor, sortCourses, type SortKey } from "../lib/sort";
 import type { OdptState } from "../lib/useOdpt";
 import { CarStrip } from "./CarStrip";
 
@@ -14,10 +25,25 @@ function nowParts() {
   return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
 }
 
-/** 土日は土休日ダイヤ（祝日は手動で切り替え） */
-function calendarFor(date: string): Calendar {
-  const day = new Date(`${date}T12:00:00`).getDay();
-  return day === 0 || day === 6 ? "odpt.Calendar:SaturdayHoliday" : "odpt.Calendar:Weekday";
+const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+function dateLabel(date: string) {
+  const d = new Date(`${date}T12:00:00`);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${WEEK[d.getDay()]})`;
+}
+
+const TABS: { key: SortKey; icon: string; label: string }[] = [
+  { key: "time", icon: "早", label: "時間順" },
+  { key: "transfer", icon: "楽", label: "回数順" },
+  { key: "fare", icon: "安", label: "料金順" },
+];
+
+interface Searched {
+  query: RouteQuery;
+  ctx: SearchContext;
+  fromIds: string[];
+  toIds: string[];
+  departAt: number;
+  calendarLabel: string;
 }
 
 export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntry[] }) {
@@ -26,16 +52,25 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
   const [to, setTo] = useState("");
   const [date, setDate] = useState(init.date);
   const [time, setTime] = useState(init.time);
-  const [calendar, setCalendar] = useState<Calendar>(calendarFor(init.date));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [courses, setCourses] = useState<Course[]>();
-  const [lastQuery, setLastQuery] = useState<RouteQuery>();
+  const [sort, setSort] = useState<SortKey>("time");
+  const [open, setOpen] = useState<number>();
+  const [searched, setSearched] = useState<Searched>();
   const [recent, setRecent] = useState<RecentRoute[]>(() => loadRecent());
+  const searchId = useRef(0);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const searchedKey = searched ? `${searched.query.from}>${searched.query.to}@${searched.query.date}${searched.query.time}` : "";
+  // 新しく検索したら結果の先頭までスクロール（1本前・後では動かさない）
+  useEffect(() => {
+    if (searchedKey) resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [searchedKey]);
 
   const ds = odpt.ds;
   const footpaths = useMemo(() => (ds ? buildFootpaths(ds.stations) : undefined), [ds]);
   const stationNames = useMemo(() => (ds ? [...new Set(ds.stations.map(stationName))].sort((a, b) => a.localeCompare(b, "ja")) : []), [ds]);
+  const cal = calendarFor(date, time);
 
   const query = (): RouteQuery => ({
     from: from.trim(),
@@ -44,16 +79,33 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
     time: time.replace(":", ""),
   });
 
-  async function search(departAt: number, append: boolean) {
-    const q = query();
-    setLastQuery(q);
-    setError(undefined);
-    if (!append) setCourses(undefined);
+  /** 経路を探して運賃をつける */
+  async function run(s: Searched, departAt: number) {
     if (!ds || !footpaths) return;
+    const id = ++searchId.current;
+    const found = findPatterns(ds, s.ctx, s.fromIds, s.toIds, departAt, footpaths);
+    setSearched({ ...s, departAt });
+    setCourses(found);
+    setOpen(undefined);
+    if (!found.length) setError("この時刻以降の経路が見つかりませんでした（終電後の可能性があります）。");
+    const withFare = await Promise.all(found.map(async (c) => ({ ...c, fare: await courseFare(c, odpt.fareLookup) })));
+    if (id === searchId.current) setCourses(withFare);
+  }
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const q = query();
+    if (!q.from || !q.to) return;
+    if (!ds || !footpaths) {
+      window.open(externalSearchUrl(q), "_blank", "noopener");
+      return;
+    }
+    setError(undefined);
+    setCourses(undefined);
     const fromIds = resolveStationIds(ds, q.from);
     const toIds = resolveStationIds(ds, q.to);
     if (!fromIds.length || !toIds.length) {
-      setError(`「${!fromIds.length ? q.from : q.to}」は東京メトロ・都営の駅として見つかりませんでした。`);
+      setError(`「${!fromIds.length ? q.from : q.to}」は${odpt.demo ? "デモの" : "東京メトロ・都営の"}駅として見つかりませんでした。`);
       return;
     }
     const railways = relevantRailways(ds, fromIds, toIds, footpaths);
@@ -63,15 +115,15 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
     }
     setBusy(true);
     try {
-      const timetables = (await Promise.all(railways.map((r) => odpt.loadTimetables(r, calendar)))).flat();
-      const found = findCourses(ds, timetables, fromIds, toIds, departAt, 3, footpaths);
-      setCourses((prev) => (append ? [...(prev ?? []), ...found] : found));
-      if (!append && !odpt.demo) {
+      const timetables = (await Promise.all(railways.map((r) => odpt.loadTimetables(r, cal.calendar)))).flat();
+      const [h, m] = time.split(":").map(Number);
+      const departAt = h < 3 ? (h + 24) * 60 + m : h * 60 + m; // 0～2時台は前日の深夜
+      await run({ query: q, ctx: prepare(timetables), fromIds, toIds, departAt, calendarLabel: cal.label }, departAt);
+      if (!odpt.demo) {
         const next = addRecent(recent, { from: q.from, to: q.to });
         setRecent(next);
         saveRecent(next);
       }
-      if (!found.length && !append) setError("この時刻以降の経路が見つかりませんでした（終電後の可能性があります）。");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -79,19 +131,24 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
     }
   }
 
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!from.trim() || !to.trim()) return;
-    if (!ds) {
-      window.open(externalSearchUrl(query()), "_blank", "noopener");
-      return;
-    }
-    const [h, m] = time.split(":").map(Number);
-    // 0～2時台は前日の深夜として扱う
-    search(h < 3 ? (h + 24) * 60 + m : h * 60 + m, false);
+  const firstDeparture = courses?.length ? Math.min(...courses.map((c) => c.departure)) : undefined;
+
+  function later() {
+    if (!searched || firstDeparture === undefined) return;
+    setError(undefined);
+    run(searched, firstDeparture + 1);
   }
 
-  const lastCourse = courses?.[courses.length - 1];
+  function earlier() {
+    if (!searched || firstDeparture === undefined || !ds || !footpaths) return;
+    setError(undefined);
+    const t = previousDepartAt(ds, searched.ctx, searched.fromIds, searched.toIds, firstDeparture, footpaths);
+    if (t === undefined) setError("これより前の経路は見つかりませんでした。");
+    else run(searched, t);
+  }
+
+  const sorted = courses ? sortCourses(courses, sort) : undefined;
+  const badges = courses ? badgesFor(courses) : undefined;
 
   return (
     <section>
@@ -105,7 +162,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
           <span>
             <span className="dot green" /> 出発
           </span>
-          <input value={from} onChange={(e) => setFrom(e.target.value)} list="stations" placeholder="出発駅（例：仲御徒町）" required />
+          <input value={from} onChange={(e) => setFrom(e.target.value)} list="stations" placeholder={odpt.demo ? "出発駅（例：さくら）" : "出発駅（例：仲御徒町）"} required />
         </label>
         <button
           type="button"
@@ -122,33 +179,18 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
           <span>
             <span className="dot red" /> 到着
           </span>
-          <input value={to} onChange={(e) => setTo(e.target.value)} list="stations" placeholder="到着駅（例：神谷町）" required />
+          <input value={to} onChange={(e) => setTo(e.target.value)} list="stations" placeholder={odpt.demo ? "到着駅（例：きた）" : "到着駅（例：神谷町）"} required />
         </label>
         <div className="row">
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setCalendar(calendarFor(e.target.value));
-            }}
-          />
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-          <select value={calendar} onChange={(e) => setCalendar(e.target.value as Calendar)} aria-label="ダイヤ">
-            <option value="odpt.Calendar:Weekday">平日ダイヤ</option>
-            <option value="odpt.Calendar:SaturdayHoliday">土休日ダイヤ</option>
-          </select>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="日付" />
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="出発時刻" />
         </div>
+        <p className="hint">ダイヤ：{cal.label}（日付から自動判定）</p>
         <button className="primary" disabled={busy}>
-          {busy ? "検索中…" : "出発時刻で検索"}
+          {busy ? "検索中…" : "検索"}
         </button>
-        <p className="hint">
-          {odpt.demo
-            ? "デモ表示中です。駅は「にし・さくら・なかまち・ひがし・みなみ・きた」から選べます（すべて架空）。"
-            : ds
-              ? "東京メトロ・都営の時刻表で検索します。祝日は「土休日ダイヤ」に切り替えてください。"
-              : "ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。"}
-        </p>
+        {odpt.demo && <p className="hint">デモの駅：にし・さくら・なかまち・ひがし・みなみ・きた・もり（すべて架空）</p>}
+        {!ds && <p className="hint">ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。</p>}
         {!odpt.demo && recent.length > 0 && (
           <div className="chips" aria-label="最近の検索">
             {recent.map((r) => (
@@ -170,83 +212,159 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
 
       {error && <p className="card error">{error}</p>}
 
-      {lastQuery && ds && !odpt.demo && (
-        <a className="card external" href={externalSearchUrl(lastQuery)} target="_blank" rel="noreferrer">
-          JR・私鉄も含めて検索（Yahoo!乗換案内）↗
-        </a>
-      )}
+      {searched && sorted && (
+        <div className="results" ref={resultsRef}>
+          <div className="results-head">
+            <p className="od">
+              <span className="pill">発</span> {searched.query.from} <span className="arrow">→</span> <span className="pill">着</span> {searched.query.to}
+            </p>
+            <div className="shift">
+              <button className="shift-btn" onClick={earlier} disabled={busy}>
+                ◀ 1本前
+              </button>
+              <div className="shift-time">
+                <div className="muted">{dateLabel(date)}</div>
+                <div className="big">{hhmm(searched.departAt)} 出発</div>
+                <div className="muted small">{searched.calendarLabel}</div>
+              </div>
+              <button className="shift-btn" onClick={later} disabled={busy}>
+                1本後 ▶
+              </button>
+            </div>
+          </div>
 
-      {courses?.map((c, i) => <CourseCard key={`${c.departure}-${i}`} index={i + 1} course={c} odpt={odpt} manual={manual} />)}
+          <div className="sort-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button key={t.key} role="tab" aria-selected={sort === t.key} className={sort === t.key ? "active" : ""} onClick={() => setSort(t.key)}>
+                <span className={`badge ${t.key}`}>{t.icon}</span>
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-      {lastCourse && (
-        <button className="card more" disabled={busy} onClick={() => search(lastCourse.departure + 1, true)}>
-          {busy ? "検索中…" : "さらに後の経路を表示"}
-        </button>
+          {sorted.map((c, i) => (
+            <CourseItem
+              key={`${c.departure}-${i}-${c.arrival}`}
+              index={i + 1}
+              course={c}
+              badges={badges?.get(c) ?? []}
+              open={open === i}
+              onToggle={() => setOpen(open === i ? undefined : i)}
+              odpt={odpt}
+              manual={manual}
+            />
+          ))}
+
+          {!odpt.demo && (
+            <a className="card external" href={externalSearchUrl(searched.query)} target="_blank" rel="noreferrer">
+              JR・私鉄も含めて検索（Yahoo!乗換案内）↗
+            </a>
+          )}
+        </div>
       )}
     </section>
   );
 }
 
-function CourseCard({ index, course, odpt, manual }: { index: number; course: Course; odpt: OdptState; manual: ManualEntry[] }) {
+function CourseItem({
+  index,
+  course,
+  badges,
+  open,
+  onToggle,
+  odpt,
+  manual,
+}: {
+  index: number;
+  course: Course;
+  badges: SortKey[];
+  open: boolean;
+  onToggle: () => void;
+  odpt: OdptState;
+  manual: ManualEntry[];
+}) {
+  const rides = course.legs.filter((l) => l.type === "train");
+  return (
+    <article className={`card course ${open ? "open" : ""}`}>
+      <button className="course-summary" onClick={onToggle} aria-expanded={open}>
+        <span className="course-no">{index}</span>
+        <span className="course-main">
+          <span className="course-time">
+            {hhmm(course.departure)} → <strong>{hhmm(course.arrival)}</strong> <span className="muted">（{course.minutes}分）</span>
+          </span>
+          <span className="course-meta">
+            <span>{course.fare !== undefined ? `${course.fare.toLocaleString()}円` : "運賃 ―"}</span>
+            <span>乗換{course.transferCount}回</span>
+          </span>
+          <span className="line-chips">
+            {rides.map((l, i) => (
+              <span key={i} className="line-chip" style={{ borderColor: l.color ?? "#94a3b8" }}>
+                {l.lineName}
+              </span>
+            ))}
+          </span>
+        </span>
+        <span className="badges">
+          {TABS.filter((t) => badges.includes(t.key)).map((t) => (
+            <span key={t.key} className={`badge ${t.key}`}>
+              {t.icon}
+            </span>
+          ))}
+        </span>
+      </button>
+      {open && <CourseDetail course={course} odpt={odpt} manual={manual} />}
+    </article>
+  );
+}
+
+function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptState; manual: ManualEntry[] }) {
   const legGuides = guidesForCourse(course, odpt.ds, manual);
   return (
-    <article className="card course">
-      <header className="course-head">
-        <span className="course-no">{index}</span>
-        <span className="course-time">
-          {hhmm(course.departure)} → <strong>{hhmm(course.arrival)}</strong>
-        </span>
-        <span className="muted">（{course.minutes}分）</span>
-      </header>
-      <p className="course-meta">
-        <span>乗換{course.transferCount}回</span>
-      </p>
-      <ol className="legs">
-        {course.legs.map((leg, i) => {
-          if (leg.type === "walk") {
-            return (
-              <li key={i} className="walk">
-                <div className="leg-name muted">🚶 {leg.lineName}</div>
-              </li>
-            );
-          }
-          const lg = legGuides.find((g) => g.leg === leg);
+    <ol className="legs">
+      {course.legs.map((leg, i) => {
+        if (leg.type === "walk") {
           return (
-            <li key={i}>
-              <div className="leg-line">
-                <span className="line-badge" style={{ background: leg.color ?? "#94a3b8" }} />
-                <span>
-                  {hhmm(leg.departure)} {leg.from}
-                </span>
-              </div>
-              <div className="leg-name">
-                {leg.lineName}
-                {leg.trainType && <span className="muted"> {leg.trainType}</span>}
-                {leg.destination && <span className="muted"> {leg.destination}行</span>}
-              </div>
-              <div className="leg-line">
-                <span className="line-badge" style={{ background: "transparent" }} />
-                <span>
-                  {hhmm(leg.arrival)} {leg.to}
-                </span>
-              </div>
-              {lg && lg.guides.length > 0 && (
-                <div className="leg-guides">
-                  <p className="muted">
-                    {leg.to}駅でエレベーターに近い号車{lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
-                  </p>
-                  {lg.guides.map((g) => (
-                    <CarStrip key={g.key} guide={g} compact />
-                  ))}
-                </div>
-              )}
-              {lg && lg.guides.length === 0 && (
-                <p className="hint">{leg.to}駅の号車データは未登録です（「手入力」タブで追加できます）。</p>
-              )}
+            <li key={i} className="walk">
+              <div className="leg-name muted">🚶 {leg.lineName}</div>
             </li>
           );
-        })}
-      </ol>
-    </article>
+        }
+        const lg = legGuides.find((g) => g.leg === leg);
+        return (
+          <li key={i}>
+            <div className="leg-line">
+              <span className="line-badge" style={{ background: leg.color ?? "#94a3b8" }} />
+              <span>
+                {hhmm(leg.departure)} {leg.from}
+              </span>
+            </div>
+            <div className="leg-name">
+              {leg.lineName}
+              {leg.trainType && <span className="muted"> {leg.trainType}</span>}
+              {leg.destination && <span className="muted"> {leg.destination}行</span>}
+            </div>
+            <div className="leg-line">
+              <span className="line-badge" style={{ background: "transparent" }} />
+              <span>
+                {hhmm(leg.arrival)} {leg.to}
+              </span>
+            </div>
+            {lg && lg.guides.length > 0 && (
+              <div className="leg-guides">
+                <p className="muted">
+                  {leg.to}駅でエレベーターに近い号車
+                  {lg.directionMatched ? "" : "（乗る方面のデータがないため、同じ路線の別方面を表示。終点駅などでは同じホームです）"}
+                </p>
+                {lg.guides.map((g) => (
+                  <CarStrip key={g.key} guide={g} compact />
+                ))}
+              </div>
+            )}
+            {lg && lg.guides.length === 0 && <p className="hint">{leg.to}駅の号車データは未登録です（「手入力」タブで追加できます）。</p>}
+          </li>
+        );
+      })}
+      {course.fare !== undefined && <li className="fare-note muted">運賃はIC運賃の目安です（メトロ⇔都営の乗継割引を反映）。</li>}
+    </ol>
   );
 }

@@ -166,75 +166,107 @@ export function buildConnections(timetables: OdptTrainTimetable[]): { conns: Con
   return { conns, trips };
 }
 
+
 type Journey =
   | { kind: "ride"; enter: Connection; exit: Connection }
-  | { kind: "walk"; from: string; minutes: number; at: number };
+  | { kind: "walk"; from: string; minutes: number };
 
-/** 1本の最早到着経路を求める（CSA）。見つからなければ undefined */
-export function earliestArrival(
+export interface RoundsResult {
+  /** rounds[k]: 乗車k回以内での各駅の最早到着時刻 */
+  rounds: Map<string, number>[];
+  journeys: Map<string, Journey>[];
+}
+
+/**
+ * 乗車回数ごとの最早到着（RAPTORと同じ考え方を Connection Scan で回す）。
+ * exclude に入れた路線の列車は使わない（別ルートを探すため）。
+ */
+export function roundsSearch(
   conns: Connection[],
+  trips: Trip[],
   footpaths: Map<string, Footpath[]>,
   fromIds: string[],
   toIds: string[],
   departAt: number,
-): { journey: Map<string, Journey>; target: string; arrival: number } | undefined {
-  const best = new Map<string, number>();
-  const journey = new Map<string, Journey>();
-  const enterOf = new Map<number, Connection>();
-  const targets = new Set(toIds);
-  for (const id of fromIds) best.set(id, departAt);
-  // 出発駅で別路線に乗り換えて出発する場合も、出発駅の別IDは同名なので最初から乗れる扱い
-  let bestTarget = Infinity;
-  let target = "";
-  const earliest = (id: string) => best.get(id) ?? Infinity;
+  maxRides = 3,
+  exclude?: Set<string>,
+): RoundsResult {
+  const start = new Map(fromIds.map((id) => [id, departAt] as const));
+  const rounds: Map<string, number>[] = [start];
+  const journeys: Map<string, Journey>[] = [new Map()];
+  let first = conns.findIndex((c) => c.dep >= departAt);
+  if (first < 0) first = conns.length;
 
-  let i = conns.findIndex((c) => c.dep >= departAt);
-  if (i < 0) return undefined;
-  for (; i < conns.length; i++) {
-    const c = conns[i];
-    if (c.dep >= bestTarget) break;
-    const onBoard = enterOf.has(c.trip);
-    if (!onBoard && earliest(c.from) > c.dep) continue;
-    if (!onBoard) enterOf.set(c.trip, c);
-    if (c.arr < earliest(c.to)) {
-      best.set(c.to, c.arr);
-      journey.set(c.to, { kind: "ride", enter: enterOf.get(c.trip)!, exit: c });
-      if (targets.has(c.to) && c.arr < bestTarget) {
-        bestTarget = c.arr;
-        target = c.to;
+  for (let k = 1; k <= maxRides; k++) {
+    const prev = rounds[k - 1];
+    const cur = new Map(prev);
+    const jk = new Map<string, Journey>();
+    const enter = new Map<number, Connection>();
+    const get = (m: Map<string, number>, id: string) => m.get(id) ?? Infinity;
+    let bestTarget = Math.min(...toIds.map((id) => get(cur, id)));
+    for (let i = first; i < conns.length; i++) {
+      const c = conns[i];
+      if (c.dep >= bestTarget) break;
+      if (exclude?.has(trips[c.trip].tt["odpt:railway"])) continue;
+      if (!enter.has(c.trip)) {
+        if (get(prev, c.from) > c.dep) continue;
+        enter.set(c.trip, c);
       }
+      if (c.arr >= get(cur, c.to)) continue;
+      cur.set(c.to, c.arr);
+      jk.set(c.to, { kind: "ride", enter: enter.get(c.trip)!, exit: c });
       for (const f of footpaths.get(c.to) ?? []) {
         const t = c.arr + f.minutes;
-        if (t < earliest(f.to)) {
-          best.set(f.to, t);
-          journey.set(f.to, { kind: "walk", from: c.to, minutes: f.minutes, at: t });
-          if (targets.has(f.to) && t < bestTarget) {
-            bestTarget = t;
-            target = f.to;
-          }
+        if (t < get(cur, f.to)) {
+          cur.set(f.to, t);
+          jk.set(f.to, { kind: "walk", from: c.to, minutes: f.minutes });
         }
       }
+      bestTarget = Math.min(bestTarget, ...toIds.map((id) => get(cur, id)));
+    }
+    rounds.push(cur);
+    journeys.push(jk);
+  }
+  return { rounds, journeys };
+}
+
+function stationNamer(ds: OdptDataset) {
+  const byId = new Map(ds.stations.map((s) => [s["owl:sameAs"], s]));
+  return (id: string) => {
+    const s = byId.get(id);
+    return s ? stationName(s) : (id.split(".").pop() ?? id);
+  };
+}
+
+/** 乗車 k 回以内の最良経路を組み立てる */
+export function reconstruct(
+  ds: OdptDataset,
+  trips: Trip[],
+  res: RoundsResult,
+  k: number,
+  toIds: string[],
+): Course | undefined {
+  const nameOf = stationNamer(ds);
+  let target = "";
+  let best = Infinity;
+  for (const id of toIds) {
+    const t = res.rounds[k].get(id) ?? Infinity;
+    if (t < best) {
+      best = t;
+      target = id;
     }
   }
   if (!target) return undefined;
-  return { journey, target, arrival: bestTarget };
-}
 
-function reconstruct(
-  ds: OdptDataset,
-  trips: Trip[],
-  res: NonNullable<ReturnType<typeof earliestArrival>>,
-): Course | undefined {
-  const stationById = new Map(ds.stations.map((s) => [s["owl:sameAs"], s]));
-  const nameOf = (id: string) => {
-    const s = stationById.get(id);
-    return s ? stationName(s) : id.split(".").pop() ?? id;
-  };
   const legs: Leg[] = [];
-  let cur = res.target;
-  for (let guard = 0; guard < 50; guard++) {
-    const j = res.journey.get(cur);
-    if (!j) break;
+  let cur = target;
+  let r = k;
+  for (let guard = 0; guard < 100 && r > 0; guard++) {
+    const j = res.journeys[r].get(cur);
+    if (!j) {
+      r--; // この駅の到着はもっと少ない乗車回数で決まっている
+      continue;
+    }
     if (j.kind === "ride") {
       const tt = trips[j.exit.trip].tt;
       const rw = tt["odpt:railway"];
@@ -243,24 +275,30 @@ function reconstruct(
         type: "train",
         lineName: railwayName(ds, rw),
         railwayId: rw,
+        operator: ds.railways.get(rw)?.["odpt:operator"],
         railDirectionId: tt["odpt:railDirection"],
         destination: dest ? nameOf(dest) : tt["odpt:railDirection"] ? directionName(ds, tt["odpt:railDirection"]) : undefined,
         trainType: trainTypeName(ds, tt["odpt:trainType"]),
         from: nameOf(j.enter.from),
         to: nameOf(j.exit.to),
+        fromId: j.enter.from,
+        toId: j.exit.to,
         departure: j.enter.dep,
         arrival: j.exit.arr,
         color: ds.railways.get(rw)?.["odpt:color"],
       });
       cur = j.enter.from;
+      r--;
     } else {
       legs.unshift({
         type: "walk",
         lineName: `徒歩（乗換 約${j.minutes}分）`,
         from: nameOf(j.from),
         to: nameOf(cur),
-        departure: j.at - j.minutes,
-        arrival: j.at,
+        fromId: j.from,
+        toId: cur,
+        departure: 0,
+        arrival: j.minutes, // 下で時刻を確定する
       });
       cur = j.from;
     }
@@ -268,6 +306,16 @@ function reconstruct(
   while (legs.length && legs[0].type === "walk") legs.shift();
   while (legs.length && legs[legs.length - 1].type === "walk") legs.pop();
   if (!legs.length) return undefined;
+  for (let i = 1; i < legs.length; i++) {
+    if (legs[i].type !== "walk") continue;
+    const minutes = legs[i].arrival;
+    legs[i].departure = legs[i - 1].arrival;
+    legs[i].arrival = legs[i - 1].arrival + minutes;
+  }
+  return toCourse(legs);
+}
+
+export function toCourse(legs: Leg[]): Course {
   const rides = legs.filter((l) => l.type === "train");
   return {
     legs,
@@ -278,28 +326,99 @@ function reconstruct(
   };
 }
 
-/** 出発時刻以降の経路を最大 count 本（出発時刻の早い順、同じ到着なら遅く出る方を残す） */
-export function findCourses(
+/** 経路の「通り方」（路線と乗換駅の並び）。同じ通り方は1つにまとめる */
+export function signature(c: Course): string {
+  return c.legs
+    .filter((l) => l.type === "train")
+    .map((l) => `${l.railwayId}:${l.from}>${l.to}`)
+    .join("|");
+}
+
+export interface SearchContext {
+  conns: Connection[];
+  trips: Trip[];
+}
+
+export function prepare(timetables: OdptTrainTimetable[]): SearchContext {
+  return buildConnections(timetables);
+}
+
+/**
+ * 出発時刻以降で、通り方の違う経路を最大 limit 件返す。
+ * 乗車回数の上限ごとの最速経路と、使った路線を1つずつ除いた別ルートを候補にする。
+ */
+export function findPatterns(
   ds: OdptDataset,
-  timetables: OdptTrainTimetable[],
+  ctx: SearchContext,
   fromIds: string[],
   toIds: string[],
   departAt: number,
-  count = 3,
-  footpaths = buildFootpaths(ds.stations),
+  footpaths: Map<string, Footpath[]>,
+  limit = 6,
 ): Course[] {
-  const { conns, trips } = buildConnections(timetables);
-  const courses: Course[] = [];
-  let t = departAt;
-  for (let n = 0; n < count * 3 && courses.length < count; n++) {
-    const res = earliestArrival(conns, footpaths, fromIds, toIds, t);
-    if (!res) break;
-    const c = reconstruct(ds, trips, res);
-    if (!c) break;
-    const last = courses[courses.length - 1];
-    if (last && last.arrival === c.arrival) courses[courses.length - 1] = c; // 同じ到着なら遅発を採用
-    else courses.push(c);
-    t = c.departure + 1;
+  const maxRides = 3;
+  const found = new Map<string, Course>();
+  const add = (c?: Course) => {
+    if (!c) return;
+    const sig = signature(c);
+    const old = found.get(sig);
+    if (!old || c.arrival < old.arrival || (c.arrival === old.arrival && c.departure > old.departure)) found.set(sig, c);
+  };
+  const runAll = (exclude?: Set<string>) => {
+    const res = roundsSearch(ctx.conns, ctx.trips, footpaths, fromIds, toIds, departAt, maxRides, exclude);
+    const out: Course[] = [];
+    for (let k = 1; k <= maxRides; k++) {
+      const c = reconstruct(ds, ctx.trips, res, k, toIds);
+      if (c && c.transferCount === k - 1) out.push(c);
+    }
+    return out;
+  };
+
+  const base = runAll();
+  base.forEach(add);
+  const used = new Set(base.flatMap((c) => c.legs.filter((l) => l.railwayId).map((l) => l.railwayId!)));
+  for (const rw of used) runAll(new Set([rw])).forEach(add);
+
+  // 遅すぎる候補（最速より60分以上遅い）は除く
+  const all = [...found.values()];
+  const fastest = Math.min(...all.map((c) => c.arrival));
+  return all
+    .filter((c) => c.arrival - fastest < 60)
+    .sort((a, b) => a.arrival - b.arrival || b.departure - a.departure)
+    .slice(0, limit);
+}
+
+/** 最速経路の出発時刻（1本前・1本後の基準） */
+export function fastestDeparture(
+  ds: OdptDataset,
+  ctx: SearchContext,
+  fromIds: string[],
+  toIds: string[],
+  departAt: number,
+  footpaths: Map<string, Footpath[]>,
+): number | undefined {
+  const res = roundsSearch(ctx.conns, ctx.trips, footpaths, fromIds, toIds, departAt, 3);
+  let best: Course | undefined;
+  for (let k = 1; k <= 3; k++) {
+    const c = reconstruct(ds, ctx.trips, res, k, toIds);
+    if (c && (!best || c.arrival < best.arrival)) best = c;
   }
-  return courses;
+  return best?.departure;
+}
+
+/** 1本前: 今の最速より早く出る最速経路が見つかる出発時刻を、さかのぼって探す */
+export function previousDepartAt(
+  ds: OdptDataset,
+  ctx: SearchContext,
+  fromIds: string[],
+  toIds: string[],
+  currentFirstDeparture: number,
+  footpaths: Map<string, Footpath[]>,
+): number | undefined {
+  for (let back = 1; back <= 120; back += back < 10 ? 1 : 5) {
+    const t = currentFirstDeparture - back;
+    const d = fastestDeparture(ds, ctx, fromIds, toIds, t, footpaths);
+    if (d !== undefined && d < currentFirstDeparture) return d;
+  }
+  return undefined;
 }

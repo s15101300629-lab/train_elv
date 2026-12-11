@@ -1,0 +1,51 @@
+{
+  "fetchedAt": "2026-12-11T02:03:48.255Z",
+  "endpoint": "https://api-public.odpt.org/api/v4",
+  "operators": [
+    {
+      "id": "odpt.Operator:Toei",
+      "name": "東京都交通局（都営地下鉄・都電荒川線・日暮里・舎人ライナー）",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.ja",
+      "attribution": "東京都交通局・公共交通オープンデータ協議会",
+      "catalogUrl": "https://ckan.odpt.org/organization/toei"
+    }
+  ],
+  "timetables": {
+    "odpt.Railway:Toei.Arakawa": [
+      "odpt.Calendar:Weekday",
+      "odpt.Calendar:Holiday",
+      "odpt.Calendar:Saturday"
+    ],
+    "odpt.Railway:Toei.Asakusa": [
+      "odpt.Calendar:SaturdayHoliday",
+      "odpt.Calendar:Weekday"
+    ],
+    "odpt.Railway:Toei.Mita": [
+      "odpt.Calendar:Weekday",
+      "odpt.Calendar:SaturdayHoliday"
+    ],
+    "odpt.Railway:Toei.NipporiToneri": [
+      "odpt.Calendar:Weekday",
+      "odpt.Calendar:SaturdayHoliday"
+    ],
+    "odpt.Railway:Toei.Oedo": [
+      "odpt.Calendar:SaturdayHoliday",
+      "odpt.Calendar:Weekday"
+    ],
+    "odpt.Railway:Toei.Shinjuku": [
+      "odpt.Calendar:SaturdayHoliday",
+      "odpt.Calendar:Weekday"
+    ]
+  },
+  "summary": [
+    {
+      "operator": "odpt.Operator:Toei",
+      "stations": 149,
+      "railways": 6,
+      "stationFacilities": 0,
+      "trainTimetables": 5600,
+      "fares": 12140
+    }
+  ]
+}

@@ -65,7 +65,7 @@ export function ManualTab({ entries, onChange }: { entries: ManualEntry[]; onCha
       <form className="card form" onSubmit={add}>
         <h2>号車データを追加</h2>
         <p className="hint">
-          ODPTにデータがないJR・私鉄などの駅は、現地や各社の駅構内図で確認した号車を登録できます。登録した内容はこの端末に保存され、乗換検索の結果にも表示されます。
+          オープンデータに号車の情報がないため、現地で確認したエレベーターに近い号車をここで登録できます（都営・JR・私鉄など、どの駅でも）。登録した内容はこの端末に保存され、乗換検索の結果にも表示されます。
         </p>
         <label>
           駅名

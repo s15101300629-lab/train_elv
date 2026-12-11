@@ -1,7 +1,6 @@
 import type {
   LangMap,
   OdptRailDirection,
-  OdptRailwayFare,
   OdptRailway,
   OdptStation,
   OdptStationFacility,
@@ -9,16 +8,11 @@ import type {
   OdptTrainType,
 } from "./odptTypes";
 
-export const ODPT_ENDPOINT = "https://api.odpt.org/api/v4";
-
-/** 号車ごとの設備情報（platformInformation）を提供している主な事業者。設定で変更可能。 */
-export const DEFAULT_OPERATORS = ["odpt.Operator:TokyoMetro", "odpt.Operator:Toei"];
-
-export interface OdptConfig {
-  consumerKey: string;
-  operators: string[];
-  endpoint?: string;
-}
+/**
+ * アプリに同梱したオープンデータ（public/data/）の読み込み。
+ * データは scripts/fetch-open-data.mjs が、ユーザ登録不要の公開API（api-public.odpt.org）から
+ * 公開時に取得して書き出す。実行時に外部APIへはアクセスしない。
+ */
 
 export interface OdptDataset {
   stations: OdptStation[];
@@ -28,117 +22,132 @@ export interface OdptDataset {
   trainTypes: Map<string, OdptTrainType>;
 }
 
+/** 同梱データの出典（data/sources.json の内容） */
+export interface DataSource {
+  id: string;
+  name: string;
+  license: string;
+  licenseUrl: string;
+  attribution: string;
+  catalogUrl?: string;
+}
+
+export interface DataMeta {
+  fetchedAt: string;
+  endpoint: string;
+  operators: DataSource[];
+  /** 路線ID → 時刻表がある曜日区分 */
+  timetables: Record<string, string[]>;
+}
+
+interface DatasetFile {
+  stations: OdptStation[];
+  railways: OdptRailway[];
+  directions: OdptRailDirection[];
+  trainTypes: OdptTrainType[];
+  facilities: OdptStationFacility[];
+}
+
 type Fetcher = typeof fetch;
 
-async function getJson<T>(f: Fetcher, url: string): Promise<T> {
+/** 同梱データの置き場所（GitHub Pages のサブパスでも動くよう、ページからの相対パス） */
+export const DATA_BASE = `${import.meta.env?.BASE_URL ?? "./"}data/`;
+
+export class DataMissingError extends Error {}
+
+async function getJson<T>(f: Fetcher, path: string): Promise<T> {
   let res: Response;
   try {
-    res = await f(url);
+    res = await f(`${DATA_BASE}${path}`);
   } catch {
-    throw new Error("ODPTのサーバーに接続できませんでした。電波状況を確認して、もう一度お試しください。");
+    throw new Error("データを読み込めませんでした。電波状況を確認して、もう一度お試しください。");
   }
-  if (res.status === 401 || res.status === 403) throw new Error("ODPTのアクセストークンが無効です。「設定」で確認してください。");
-  if (res.status === 429) throw new Error("ODPTへのアクセスが集中しています。少し待ってからお試しください。");
-  if (!res.ok) throw new Error(`ODPTのサーバーでエラーが起きました（${res.status}）。時間をおいてお試しください。`);
+  if (res.status === 404) throw new DataMissingError("駅・時刻表のデータがまだ用意されていません。");
+  if (!res.ok) throw new Error(`データの読み込みでエラーが起きました（${res.status}）。時間をおいてお試しください。`);
   try {
     return (await res.json()) as T;
   } catch {
-    throw new Error("ODPTから受け取ったデータを読み込めませんでした。");
+    throw new DataMissingError("駅・時刻表のデータがまだ用意されていません。");
   }
 }
 
-function url(cfg: OdptConfig, type: string, params: Record<string, string>) {
-  const u = new URL(`${cfg.endpoint ?? ODPT_ENDPOINT}/${type}`);
-  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  u.searchParams.set("acl:consumerKey", cfg.consumerKey);
-  return u.toString();
+/** 公開時ファイル名の規則（scripts/fetch-open-data.mjs と合わせる） */
+export function fileSafe(id: string): string {
+  return id.replace(/^odpt\.[A-Za-z]+:/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
 }
 
-const cache = new Map<string, Promise<OdptDataset>>();
-
-/** 指定事業者の駅・路線・方面・駅施設をまとめて取得（セッション中はメモリにキャッシュ） */
-export function loadDataset(cfg: OdptConfig, f: Fetcher = fetch): Promise<OdptDataset> {
-  const key = `${cfg.endpoint ?? ""}|${cfg.consumerKey}|${[...cfg.operators].sort().join(",")}`;
-  let p = cache.get(key);
-  if (!p) {
-    p = fetchDataset(cfg, f);
-    p.catch(() => cache.delete(key));
-    cache.set(key, p);
+let metaCache: Promise<DataMeta> | undefined;
+export function loadMeta(f: Fetcher = fetch): Promise<DataMeta> {
+  if (!metaCache) {
+    metaCache = getJson<DataMeta>(f, "meta.json");
+    metaCache.catch(() => (metaCache = undefined));
   }
-  return p;
+  return metaCache;
 }
 
-async function fetchDataset(cfg: OdptConfig, f: Fetcher): Promise<OdptDataset> {
-  const perOperator = await Promise.all(
-    cfg.operators.map(async (op) => {
-      const q = { "odpt:operator": op };
-      const [stations, railways, facilities] = await Promise.all([
-        getJson<OdptStation[]>(f, url(cfg, "odpt:Station", q)),
-        getJson<OdptRailway[]>(f, url(cfg, "odpt:Railway", q)),
-        getJson<OdptStationFacility[]>(f, url(cfg, "odpt:StationFacility", q)),
-      ]);
-      return { stations, railways, facilities };
-    }),
-  );
-  const [directionsList, trainTypes] = await Promise.all([
-    getJson<OdptRailDirection[]>(f, url(cfg, "odpt:RailDirection", {})),
-    getJson<OdptTrainType[]>(f, url(cfg, "odpt:TrainType", {})),
-  ]);
+let dsCache: Promise<OdptDataset> | undefined;
+/** 駅・路線・方面・駅施設をまとめて読み込む（セッション中はメモリにキャッシュ） */
+export function loadDataset(f: Fetcher = fetch): Promise<OdptDataset> {
+  if (!dsCache) {
+    dsCache = getJson<DatasetFile>(f, "dataset.json").then(toDataset);
+    dsCache.catch(() => (dsCache = undefined));
+  }
+  return dsCache;
+}
 
-  const ds: OdptDataset = {
-    stations: [],
-    railways: new Map(),
-    directions: new Map(directionsList.map((d) => [d["owl:sameAs"], d])),
-    facilities: new Map(),
-    trainTypes: new Map(trainTypes.map((t) => [t["owl:sameAs"], t])),
+export function toDataset(d: DatasetFile): OdptDataset {
+  return {
+    stations: d.stations ?? [],
+    railways: new Map((d.railways ?? []).map((r) => [r["owl:sameAs"], r])),
+    directions: new Map((d.directions ?? []).map((x) => [x["owl:sameAs"], x])),
+    facilities: new Map((d.facilities ?? []).map((x) => [x["owl:sameAs"], x])),
+    trainTypes: new Map((d.trainTypes ?? []).map((x) => [x["owl:sameAs"], x])),
   };
-  for (const o of perOperator) {
-    ds.stations.push(...o.stations);
-    for (const r of o.railways) ds.railways.set(r["owl:sameAs"], r);
-    for (const fac of o.facilities) ds.facilities.set(fac["owl:sameAs"], fac);
-  }
-  return ds;
 }
 
-export type Calendar = "odpt.Calendar:Weekday" | "odpt.Calendar:SaturdayHoliday";
+/** 運行日の種類。時刻表の区分（土休日共通か、土曜・休日別か）は路線ごとに違う */
+export type Calendar = "odpt.Calendar:Weekday" | "odpt.Calendar:Saturday" | "odpt.Calendar:Holiday";
+
+/** 運行日に合う時刻表の区分を、候補の順に探す */
+const CALENDAR_FALLBACKS: Record<Calendar, string[]> = {
+  "odpt.Calendar:Weekday": ["odpt.Calendar:Weekday"],
+  "odpt.Calendar:Saturday": ["odpt.Calendar:Saturday", "odpt.Calendar:SaturdayHoliday", "odpt.Calendar:Holiday"],
+  "odpt.Calendar:Holiday": ["odpt.Calendar:Holiday", "odpt.Calendar:SaturdayHoliday"],
+};
+
+export function pickCalendar(available: string[] | undefined, calendar: Calendar): string | undefined {
+  if (!available) return undefined;
+  return CALENDAR_FALLBACKS[calendar].find((c) => available.includes(c));
+}
 
 const ttCache = new Map<string, Promise<OdptTrainTimetable[]>>();
 
-/** 路線ごとの列車時刻表（平日/土休日）。路線単位で取得してキャッシュする */
-export function loadTrainTimetables(
-  cfg: OdptConfig,
-  railway: string,
-  calendar: Calendar,
-  f: Fetcher = fetch,
-): Promise<OdptTrainTimetable[]> {
-  const key = `${cfg.consumerKey}|${railway}|${calendar}`;
+/** 路線ごとの列車時刻表（平日/土休日）。路線単位で読み込んでキャッシュする */
+export async function loadTrainTimetables(railway: string, calendar: Calendar, f: Fetcher = fetch): Promise<OdptTrainTimetable[]> {
+  const meta = await loadMeta(f);
+  const cal = pickCalendar(meta.timetables[railway], calendar);
+  if (!cal) return [];
+  const key = `${railway}|${cal}`;
   let p = ttCache.get(key);
   if (!p) {
-    p = getJson<OdptTrainTimetable[]>(
-      f,
-      url(cfg, "odpt:TrainTimetable", { "odpt:railway": railway, "odpt:calendar": calendar }),
-    );
+    p = getJson<OdptTrainTimetable[]>(f, `timetables/${fileSafe(railway)}__${fileSafe(cal)}.json`);
     p.catch(() => ttCache.delete(key));
     ttCache.set(key, p);
   }
   return p;
 }
 
-const fareCache = new Map<string, Promise<OdptRailwayFare[]>>();
+const fareCache = new Map<string, Promise<Record<string, number>>>();
 
-/** ある駅から各駅までの運賃（事業者内） */
-export function loadFaresFrom(cfg: OdptConfig, operator: string, fromStation: string, f: Fetcher = fetch): Promise<OdptRailwayFare[]> {
-  const key = `${cfg.consumerKey}|${fromStation}`;
-  let p = fareCache.get(key);
+/** ある駅から事業者内の各駅までの運賃（IC運賃。なければきっぷ運賃） */
+export async function loadFareFrom(fromStation: string, toStation: string, f: Fetcher = fetch): Promise<number | undefined> {
+  let p = fareCache.get(fromStation);
   if (!p) {
-    p = getJson<OdptRailwayFare[]>(
-      f,
-      url(cfg, "odpt:RailwayFare", { "odpt:operator": operator, "odpt:fromStation": fromStation }),
-    );
-    p.catch(() => fareCache.delete(key));
-    fareCache.set(key, p);
+    p = getJson<Record<string, number>>(f, `fares/${fileSafe(fromStation)}.json`);
+    p.catch(() => fareCache.delete(fromStation));
+    fareCache.set(fromStation, p);
   }
-  return p;
+  return (await p)[toStation];
 }
 
 // ---------- 表示名・名前照合ユーティリティ ----------
@@ -161,13 +170,41 @@ export function directionName(ds: OdptDataset, id: string): string {
   if (!id) return "";
   const d = ds.directions.get(id);
   if (d) return ja(d["odpt:railDirectionTitle"], d["dc:title"]);
-  return lastSegment(id);
+  // 方面の名前データがないときは、IDの末尾（例: "NishiMagome"）を駅名に読み替える
+  const seg = lastSegment(id);
+  if (DIRECTION_WORDS[seg]) return DIRECTION_WORDS[seg];
+  const st = ds.stations.find((s) => lastSegment(s["owl:sameAs"]) === seg);
+  return st ? stationName(st) : seg;
 }
+
+const DIRECTION_WORDS: Record<string, string> = {
+  InnerLoop: "内回り",
+  OuterLoop: "外回り",
+  Northbound: "北行",
+  Southbound: "南行",
+  Eastbound: "東行",
+  Westbound: "西行",
+};
+
+/** 列車種別の名前データがないときの読み替え */
+const TRAIN_TYPE_WORDS: Record<string, string> = {
+  Local: "各停",
+  Rapid: "快速",
+  Express: "急行",
+  SemiExpress: "準急",
+  LimitedExpress: "特急",
+  RapidLimitedExpress: "快特",
+  AirportRapidLimitedExpress: "エアポート快特",
+  AccessExpress: "アクセス特急",
+  CommuterLimitedExpress: "通勤特急",
+};
 
 export function trainTypeName(ds: OdptDataset, id?: string): string | undefined {
   if (!id) return undefined;
   const t = ds.trainTypes.get(id);
-  return t ? ja(t["odpt:trainTypeTitle"], t["dc:title"]) : lastSegment(id);
+  if (t) return ja(t["odpt:trainTypeTitle"], t["dc:title"]);
+  const seg = lastSegment(id);
+  return TRAIN_TYPE_WORDS[seg] ?? seg;
 }
 
 function lastSegment(id: string) {

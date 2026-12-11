@@ -82,8 +82,10 @@ export function calendarFor(date: string, time = "12:00"): { calendar: Calendar;
   const d = new Date(`${date}T12:00:00`);
   if (Number(time.slice(0, 2)) < 3) d.setDate(d.getDate() - 1);
   const day = d.getDay();
-  if (isHoliday(d)) return { calendar: "odpt.Calendar:SaturdayHoliday", label: "祝日（土休日ダイヤ）" };
-  if (isYearEnd(d)) return { calendar: "odpt.Calendar:SaturdayHoliday", label: "年末年始（土休日ダイヤ）" };
-  if (day === 0 || day === 6) return { calendar: "odpt.Calendar:SaturdayHoliday", label: "土休日ダイヤ" };
+  // 土曜と休日でダイヤが分かれている路線（都電荒川線など）もあるので区別して返す
+  if (isHoliday(d)) return { calendar: "odpt.Calendar:Holiday", label: "祝日（土休日ダイヤ）" };
+  if (isYearEnd(d)) return { calendar: "odpt.Calendar:Holiday", label: "年末年始（土休日ダイヤ）" };
+  if (day === 0) return { calendar: "odpt.Calendar:Holiday", label: "土休日ダイヤ" };
+  if (day === 6) return { calendar: "odpt.Calendar:Saturday", label: "土休日ダイヤ" };
   return { calendar: "odpt.Calendar:Weekday", label: "平日ダイヤ" };
 }

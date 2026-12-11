@@ -105,7 +105,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
     const fromIds = resolveStationIds(ds, q.from);
     const toIds = resolveStationIds(ds, q.to);
     if (!fromIds.length || !toIds.length) {
-      setError(`「${!fromIds.length ? q.from : q.to}」は${odpt.demo ? "デモの" : "東京メトロ・都営の"}駅として見つかりませんでした。`);
+      setError(`「${!fromIds.length ? q.from : q.to}」は${odpt.demo ? "デモの" : "都営の"}駅として見つかりませんでした。`);
       return;
     }
     const railways = relevantRailways(ds, fromIds, toIds, footpaths);
@@ -162,7 +162,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
           <span>
             <span className="dot green" /> 出発
           </span>
-          <input value={from} onChange={(e) => setFrom(e.target.value)} list="stations" placeholder={odpt.demo ? "出発駅（例：さくら）" : "出発駅（例：仲御徒町）"} required />
+          <input value={from} onChange={(e) => setFrom(e.target.value)} list="stations" placeholder={odpt.demo ? "出発駅（例：さくら）" : "出発駅（例：新宿西口）"} required />
         </label>
         <button
           type="button"
@@ -179,7 +179,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
           <span>
             <span className="dot red" /> 到着
           </span>
-          <input value={to} onChange={(e) => setTo(e.target.value)} list="stations" placeholder={odpt.demo ? "到着駅（例：きた）" : "到着駅（例：神谷町）"} required />
+          <input value={to} onChange={(e) => setTo(e.target.value)} list="stations" placeholder={odpt.demo ? "到着駅（例：きた）" : "到着駅（例：大門）"} required />
         </label>
         <div className="row">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="日付" />
@@ -190,7 +190,8 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
           {busy ? "検索中…" : "検索"}
         </button>
         {odpt.demo && <p className="hint">デモの駅：にし・さくら・なかまち・ひがし・みなみ・きた・もり・いずみ（すべて架空）</p>}
-        {!ds && <p className="hint">ODPTのアクセストークンが未設定のため、Yahoo!乗換案内を新しいタブで開きます。</p>}
+        {!ds && !odpt.loading && <p className="hint">駅・時刻表のデータを読み込めないため、Yahoo!乗換案内を新しいタブで開きます。</p>}
+        {ds && !odpt.demo && <p className="hint">都営地下鉄・都電荒川線・日暮里・舎人ライナーの駅で検索できます。</p>}
         {!odpt.demo && recent.length > 0 && (
           <div className="chips" aria-label="最近の検索">
             {recent.map((r) => (
@@ -210,7 +211,16 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
         )}
       </form>
 
-      {error && <p className="card error">{error}</p>}
+      {error && (
+        <div className="card error">
+          <p>{error}</p>
+          {!odpt.demo && from && to && (
+            <a href={externalSearchUrl({ ...query() })} target="_blank" rel="noreferrer">
+              Yahoo!乗換案内で検索する ↗
+            </a>
+          )}
+        </div>
+      )}
 
       {searched && sorted && (
         <div className="results" ref={resultsRef}>
@@ -257,7 +267,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
 
           {!odpt.demo && (
             <a className="card external" href={externalSearchUrl(searched.query)} target="_blank" rel="noreferrer">
-              JR・私鉄も含めて検索（Yahoo!乗換案内）↗
+              東京メトロ・JR・私鉄も含めて検索（Yahoo!乗換案内）↗
             </a>
           )}
         </div>

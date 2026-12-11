@@ -17,3 +17,19 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+  # 公開APIからの取得スクリプトが動くかを確認する（結果はコミットしない）
+  open-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/fetch-open-data.mjs --out /tmp/open-data
+      - name: Summary
+        run: |
+          cat /tmp/open-data/meta.json
+          du -sh /tmp/open-data /tmp/open-data/timetables /tmp/open-data/fares
+          ls /tmp/open-data/timetables
+          node -e 'const d=require("/tmp/open-data/dataset.json");console.log("stations",d.stations.length,"railways",d.railways.map(r=>r["odpt:railwayTitle"]?.ja+" "+r["owl:sameAs"]).join(", "));console.log("directions",JSON.stringify(d.directions.slice(0,20)));console.log("trainTypes",JSON.stringify(d.trainTypes));console.log("facilities",d.facilities.length);console.log("sample station",JSON.stringify(d.stations[0]))'
+          f=$(ls /tmp/open-data/timetables | head -1); node -e 'const t=require("/tmp/open-data/timetables/"+process.argv[1]);console.log(process.argv[1],t.length,JSON.stringify(t[0]).slice(0,800))' "$f"

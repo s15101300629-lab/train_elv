@@ -3,11 +3,10 @@ import { guidesForStation, guidesFromManual } from "../lib/guides";
 import { findExtra, findManual, type ManualEntry } from "../lib/manual";
 import { groupByName, normalizeName, searchStations } from "../lib/odpt";
 import type { OdptStation } from "../lib/odptTypes";
-import type { Settings } from "../lib/settings";
 import type { OdptState } from "../lib/useOdpt";
 import { BoardingDiagram, Legend } from "./Boarding";
 
-export function StationTab({ settings, odpt, manual }: { settings: Settings; odpt: OdptState; manual: ManualEntry[] }) {
+export function StationTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntry[] }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string>();
 
@@ -36,12 +35,9 @@ export function StationTab({ settings, odpt, manual }: { settings: Settings; odp
               setQuery(e.target.value);
               setSelected(undefined);
             }}
-            placeholder="例：神谷町"
+            placeholder={odpt.demo ? "例：さくら" : "例：大門"}
           />
         </label>
-        {!settings.odptKey && !odpt.demo && (
-          <p className="hint">ODPTのアクセストークンが未設定です。「設定」で登録すると東京メトロ・都営の号車データが使えます。</p>
-        )}
       </div>
 
       {names.length > 1 && !current && (
@@ -67,7 +63,7 @@ export function StationTab({ settings, odpt, manual }: { settings: Settings; odp
             const manualGuides = guidesFromManual(findManual(manual, current));
             const all = [...odptGuides, ...manualGuides];
             if (!all.length)
-              return <p className="hint">この駅の号車データは未登録です（「手入力」タブで追加できます）。</p>;
+              return <p className="hint">この駅の号車データは未登録です。公開されているオープンデータには号車ごとのエレベーター位置がないため、「手入力」タブで登録してください。</p>;
             const extras = [...manual, ...odpt.extras];
             return (
               <>

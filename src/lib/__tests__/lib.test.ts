@@ -20,7 +20,22 @@ function findCourses(ds: OdptDataset, tts: OdptTrainTimetable[], from: string[],
 }
 import { guidesForCourse } from "../guides";
 import { findExtra, findManual, parseCars, type ManualEntry, type PlatformExtra } from "../manual";
-import { loadDataset, matchRailway, normalizeName, searchStations } from "../odpt";
+import {
+  DATA_BASE,
+  DataMissingError,
+  directionName,
+  fileSafe,
+  loadDataset,
+  loadMeta,
+  loadTrainTimetables,
+  matchRailway,
+  normalizeName,
+  pickCalendar,
+  searchStations,
+  toDataset,
+  trainTypeName,
+} from "../odpt";
+import { parseBundled } from "../bundled";
 import { demoDataset } from "../../demo/demoData";
 import { dataset, facility, networkDataset, timetables } from "./fixtures";
 
@@ -66,21 +81,23 @@ describe("odpt helpers", () => {
     expect(matchRailway(dataset(), "東京メトロ日比谷線・中目黒行")).toBe("odpt.Railway:TokyoMetro.Hibiya");
     expect(matchRailway(dataset(), "ＪＲ山手線外回り")).toBeUndefined();
   });
-  it("loadDataset はトークン付きでAPIを呼ぶ", async () => {
+  it("loadDataset は同梱データを読み、外部APIにはアクセスしない", async () => {
     const urls: string[] = [];
     const f = (async (u: string) => {
       urls.push(u);
-      return new Response("[]", { status: 200 });
+      return new Response(
+        JSON.stringify({ stations: [{ "owl:sameAs": "odpt.Station:Toei.Oedo.Daimon" }], railways: [], directions: [], trainTypes: [], facilities: [] }),
+        { status: 200 },
+      );
     }) as unknown as typeof fetch;
-    const ds = await loadDataset({ consumerKey: "TEST", operators: ["odpt.Operator:TokyoMetro"] }, f);
-    expect(ds.stations).toEqual([]);
-    expect(urls).toHaveLength(5);
-    expect(urls.every((u) => u.includes("acl%3AconsumerKey=TEST"))).toBe(true);
-    expect(urls.some((u) => u.includes("odpt:StationFacility"))).toBe(true);
+    const ds = await loadDataset(f);
+    expect(ds.stations).toHaveLength(1);
+    expect(urls).toEqual([`${DATA_BASE}dataset.json`]);
+    expect(urls.every((u) => !u.includes("odpt.org"))).toBe(true);
   });
-  it("loadDataset は401でわかりやすいエラーを返す", async () => {
-    const f = (async () => new Response("", { status: 401 })) as unknown as typeof fetch;
-    await expect(loadDataset({ consumerKey: "BAD", operators: ["x"] }, f)).rejects.toThrow("アクセストークン");
+  it("データがない（404）ときは DataMissingError", async () => {
+    const f = (async () => new Response("", { status: 404 })) as unknown as typeof fetch;
+    await expect(loadMeta(f)).rejects.toBeInstanceOf(DataMissingError);
   });
 });
 
@@ -268,7 +285,7 @@ describe("network errors", () => {
     const f = (async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
-    await expect(loadDataset({ consumerKey: "NET", operators: ["y"] }, f)).rejects.toThrow("接続できませんでした");
+    await expect(loadTrainTimetables("odpt.Railway:Toei.Oedo", "odpt.Calendar:Weekday", f)).rejects.toThrow("読み込めませんでした");
   });
 });
 
@@ -305,5 +322,40 @@ describe("fare", async () => {
   it("1区間でも運賃が分からなければ undefined", async () => {
     const legs = [leg(METRO, "a", "b")];
     expect(await courseFare({ legs, departure: 0, arrival: 0, minutes: 0, transferCount: 0 }, async () => undefined)).toBeUndefined();
+  });
+});
+
+describe("同梱データ", () => {
+  it("ファイル名の規則は取得スクリプトと同じ", () => {
+    expect(fileSafe("odpt.Railway:Toei.Oedo")).toBe("Toei.Oedo");
+    expect(fileSafe("odpt.Calendar:SaturdayHoliday")).toBe("SaturdayHoliday");
+    expect(fileSafe("odpt.Station:Toei.Asakusa.Sengakuji")).toBe("Toei.Asakusa.Sengakuji");
+  });
+  it("土休日ダイヤの区分名が事業者で違っても選べる", () => {
+    expect(pickCalendar(["odpt.Calendar:Weekday", "odpt.Calendar:SaturdayHoliday"], "odpt.Calendar:SaturdayHoliday")).toBe("odpt.Calendar:SaturdayHoliday");
+    expect(pickCalendar(["odpt.Calendar:Weekday", "odpt.Calendar:Holiday"], "odpt.Calendar:SaturdayHoliday")).toBe("odpt.Calendar:Holiday");
+    expect(pickCalendar(["odpt.Calendar:Weekday"], "odpt.Calendar:SaturdayHoliday")).toBeUndefined();
+    expect(pickCalendar(undefined, "odpt.Calendar:Weekday")).toBeUndefined();
+  });
+  it("方面・種別の名前データがなくても駅名や日本語に読み替える", () => {
+    const ds = toDataset({
+      stations: [{ "owl:sameAs": "odpt.Station:Toei.Asakusa.NishiMagome", "odpt:stationTitle": { ja: "西馬込" } }],
+      railways: [],
+      directions: [],
+      trainTypes: [],
+      facilities: [],
+    });
+    expect(directionName(ds, "odpt.RailDirection:Toei.NishiMagome")).toBe("西馬込");
+    expect(directionName(ds, "odpt.RailDirection:InnerLoop")).toBe("内回り");
+    expect(trainTypeName(ds, "odpt.TrainType:Toei.AirportRapidLimitedExpress")).toBe("エアポート快特");
+  });
+  it("同梱の号車データは手入力と同じ形式で読み込む", () => {
+    const list = parseBundled([
+      { station: "大門", line: "大江戸線", direction: "", carComposition: 8, elevatorCars: [3], source: "現地確認" },
+      { station: "壊れた行" },
+    ]);
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe("bundled:0");
+    expect(findManual(list, "大門", "都営大江戸線")[0].elevatorCars).toEqual([3]);
   });
 });

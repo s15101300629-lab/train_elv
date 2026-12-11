@@ -1,5 +1,5 @@
 // 公共交通オープンデータセンター（ODPT）API v4 のうち、このアプリで使う項目だけの型定義。
-// 仕様: https://developer.odpt.org/ （要開発者登録・無料）
+// 仕様: https://developer.odpt.org/ 。データは公開API（ユーザ登録不要）から取得して同梱する（scripts/fetch-open-data.mjs）
 
 export type LangMap = { ja?: string; en?: string; [lang: string]: string | undefined };
 

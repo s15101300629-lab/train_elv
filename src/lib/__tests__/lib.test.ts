@@ -299,10 +299,11 @@ describe("calendar", async () => {
   });
   it("ダイヤを自動判定する", () => {
     expect(calendarFor("2026-12-09").calendar).toBe("odpt.Calendar:Weekday"); // 水曜
-    expect(calendarFor("2026-12-12").calendar).toBe("odpt.Calendar:SaturdayHoliday"); // 土曜
+    expect(calendarFor("2026-12-12").calendar).toBe("odpt.Calendar:Saturday"); // 土曜
+    expect(calendarFor("2026-12-13").calendar).toBe("odpt.Calendar:Holiday"); // 日曜
     expect(calendarFor("2026-11-23").label).toContain("祝日"); // 勤労感謝の日（月）
     expect(calendarFor("2026-12-30").label).toContain("年末年始");
-    expect(calendarFor("2026-12-14", "01:30").calendar).toBe("odpt.Calendar:SaturdayHoliday"); // 月曜1時台は日曜の運行日
+    expect(calendarFor("2026-12-14", "01:30").calendar).toBe("odpt.Calendar:Holiday"); // 月曜1時台は日曜の運行日
   });
 });
 
@@ -332,9 +333,14 @@ describe("同梱データ", () => {
     expect(fileSafe("odpt.Station:Toei.Asakusa.Sengakuji")).toBe("Toei.Asakusa.Sengakuji");
   });
   it("土休日ダイヤの区分名が事業者で違っても選べる", () => {
-    expect(pickCalendar(["odpt.Calendar:Weekday", "odpt.Calendar:SaturdayHoliday"], "odpt.Calendar:SaturdayHoliday")).toBe("odpt.Calendar:SaturdayHoliday");
-    expect(pickCalendar(["odpt.Calendar:Weekday", "odpt.Calendar:Holiday"], "odpt.Calendar:SaturdayHoliday")).toBe("odpt.Calendar:Holiday");
-    expect(pickCalendar(["odpt.Calendar:Weekday"], "odpt.Calendar:SaturdayHoliday")).toBeUndefined();
+    // 都営地下鉄は土休日共通、都電荒川線は土曜・休日が別
+    const subway = ["odpt.Calendar:SaturdayHoliday", "odpt.Calendar:Weekday"];
+    const tram = ["odpt.Calendar:Weekday", "odpt.Calendar:Holiday", "odpt.Calendar:Saturday"];
+    expect(pickCalendar(subway, "odpt.Calendar:Saturday")).toBe("odpt.Calendar:SaturdayHoliday");
+    expect(pickCalendar(subway, "odpt.Calendar:Holiday")).toBe("odpt.Calendar:SaturdayHoliday");
+    expect(pickCalendar(tram, "odpt.Calendar:Saturday")).toBe("odpt.Calendar:Saturday");
+    expect(pickCalendar(tram, "odpt.Calendar:Holiday")).toBe("odpt.Calendar:Holiday");
+    expect(pickCalendar(["odpt.Calendar:Weekday"], "odpt.Calendar:Holiday")).toBeUndefined();
     expect(pickCalendar(undefined, "odpt.Calendar:Weekday")).toBeUndefined();
   });
   it("方面・種別の名前データがなくても駅名や日本語に読み替える", () => {

@@ -105,12 +105,14 @@ export function toDataset(d: DatasetFile): OdptDataset {
   };
 }
 
-export type Calendar = "odpt.Calendar:Weekday" | "odpt.Calendar:SaturdayHoliday";
+/** 運行日の種類。時刻表の区分（土休日共通か、土曜・休日別か）は路線ごとに違う */
+export type Calendar = "odpt.Calendar:Weekday" | "odpt.Calendar:Saturday" | "odpt.Calendar:Holiday";
 
-/** 事業者によって土休日ダイヤの区分名が違うので、候補を順に試す */
+/** 運行日に合う時刻表の区分を、候補の順に探す */
 const CALENDAR_FALLBACKS: Record<Calendar, string[]> = {
   "odpt.Calendar:Weekday": ["odpt.Calendar:Weekday"],
-  "odpt.Calendar:SaturdayHoliday": ["odpt.Calendar:SaturdayHoliday", "odpt.Calendar:Holiday", "odpt.Calendar:Saturday"],
+  "odpt.Calendar:Saturday": ["odpt.Calendar:Saturday", "odpt.Calendar:SaturdayHoliday", "odpt.Calendar:Holiday"],
+  "odpt.Calendar:Holiday": ["odpt.Calendar:Holiday", "odpt.Calendar:SaturdayHoliday"],
 };
 
 export function pickCalendar(available: string[] | undefined, calendar: Calendar): string | undefined {

@@ -28,9 +28,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # 公開API（ユーザ登録不要）から取得。失敗したらリポジトリに保存済みのデータで公開を続ける
+      # オープンデータを取得。失敗したらリポジトリに保存済みのデータで公開を続ける
+      # 東京メトロはシークレット ODPT_CONSUMER_KEY で取得（無い・失敗したときは東京メトロ分だけ前回のデータを使う）
       - name: Fetch open data
         run: npm run data || echo "::warning::オープンデータの取得に失敗したため、保存済みのデータで公開します"
+        env:
+          ODPT_CONSUMER_KEY: ${{ secrets.ODPT_CONSUMER_KEY }}
       - name: Commit updated data
         run: |
           git add public/data

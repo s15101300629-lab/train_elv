@@ -1,3 +1,4 @@
+import { METRO } from "../lib/fare";
 import type { OdptState } from "../lib/useOdpt";
 
 function formatDate(iso: string) {
@@ -8,6 +9,7 @@ function formatDate(iso: string) {
 /** 使っているデータの出典・ライセンス・対応範囲 */
 export function DataTab({ odpt, onDemo, bundledCount }: { odpt: OdptState; onDemo: () => void; bundledCount: number }) {
   const meta = odpt.meta;
+  const hasMetro = !!meta?.operators.some((o) => o.id === METRO);
   const railways = odpt.ds && !odpt.demo ? [...odpt.ds.railways.values()] : [];
   return (
     <section>
@@ -19,10 +21,10 @@ export function DataTab({ odpt, onDemo, bundledCount }: { odpt: OdptState; onDem
           <p className="hint">都営地下鉄（浅草線・三田線・新宿線・大江戸線）、都電荒川線、日暮里・舎人ライナー</p>
         )}
         <p className="hint">
-          乗換検索は、ユーザ登録なしで自由に使えるオープンデータを公開している事業者の路線だけに対応しています。東京メトロ・JR・私鉄を含む経路は、Yahoo!乗換案内を開いて調べられます。
+          乗換検索は、アプリへの同梱が認められたオープンデータを公開している事業者の路線だけに対応しています。{hasMetro ? "JR・私鉄" : "東京メトロ・JR・私鉄"}を含む経路は、Yahoo!乗換案内を開いて調べられます。
         </p>
         <p className="hint">
-          号車ごとのエレベーター位置は、公開されているオープンデータに含まれていません。「手入力」タブで登録した号車と、アプリに同梱した号車（{bundledCount}件）を表示します。
+          号車ごとのエレベーター位置は、駅施設のオープンデータに含まれている場合はそれを使い、そのほかは「手入力」タブで登録した号車と、アプリに同梱した号車（{bundledCount}件）を表示します。
         </p>
       </div>
 
@@ -55,7 +57,7 @@ export function DataTab({ odpt, onDemo, bundledCount }: { odpt: OdptState; onDem
           </p>
         )}
         <p className="hint">
-          公共交通オープンデータセンターの公開API（ユーザ登録不要）から取得し、アプリ用に項目を絞って形式を変換しています。
+          公共交通オープンデータセンターのAPIから取得し、アプリ用に項目を絞って形式を変換しています。アプリの利用中に外部のAPIへはアクセスしません。
           {meta && <>データ取得日：{formatDate(meta.fetchedAt)}。</>}
         </p>
       </div>

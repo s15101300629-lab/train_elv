@@ -29,12 +29,6 @@ jobs:
       - run: node scripts/fetch-open-data.mjs --out /tmp/open-data
         env:
           ODPT_CONSUMER_KEY: ${{ secrets.ODPT_CONSUMER_KEY }}
-      # どのデータにアクセスできるか・ライセンスの調査（件数とステータスだけを表示）
-      - name: Probe ODPT access
-        continue-on-error: true
-        run: node scripts/probe-odpt.mjs
-        env:
-          ODPT_CONSUMER_KEY: ${{ secrets.ODPT_CONSUMER_KEY }}
       - name: Summary
         run: |
           cat /tmp/open-data/meta.json

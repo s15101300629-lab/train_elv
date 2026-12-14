@@ -32,17 +32,29 @@ function client(op) {
   return { base, key };
 }
 
+/** 取得先ごとの最後のリクエスト時刻（api.odpt.org は短時間に多く送ると HTTP 429 になるため間隔をあける） */
+const lastRequest = new Map();
+const MIN_INTERVAL_MS = 300;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function get(c, path, { optional = false } = {}) {
   const shown = `${c.base}/${path}`; // ログ用（トークンを含まない）
   let url = shown;
   if (c.key) url += `${path.includes("?") ? "&" : "?"}acl:consumerKey=${encodeURIComponent(c.key)}`;
   for (let attempt = 1; ; attempt++) {
+    const wait = (lastRequest.get(c.base) ?? 0) + MIN_INTERVAL_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastRequest.set(c.base, Date.now());
+    let retryAfter = 0;
     try {
       const res = await fetch(url, { headers: { "User-Agent": "train-elv-data-fetch" } });
       if (!res.ok) {
         const err = new Error(`HTTP ${res.status}`);
-        // 認証エラーなどはリトライしても変わらない
-        if (res.status >= 400 && res.status < 500) {
+        if (res.status === 429) {
+          // 混雑・回数制限：待ってから取り直す
+          retryAfter = Math.max(Number(res.headers.get("retry-after")) * 1000 || 0, 10000 * attempt);
+        } else if (res.status >= 400 && res.status < 500) {
+          // 認証エラーなどはリトライしても変わらない
           if (optional) return undefined;
           err.permanent = true;
         }
@@ -50,12 +62,12 @@ async function get(c, path, { optional = false } = {}) {
       }
       return await res.json();
     } catch (e) {
-      if (e.permanent || attempt >= 4) {
+      if (e.permanent || attempt >= (retryAfter ? 6 : 4)) {
         if (optional) return undefined;
         const msg = c.key ? String(e.message).split(c.key).join("***") : e.message;
         throw new Error(`${shown} の取得に失敗: ${msg}`);
       }
-      await new Promise((r) => setTimeout(r, 2000 * attempt));
+      await sleep(retryAfter || 2000 * attempt);
     }
   }
 }
@@ -134,6 +146,7 @@ async function fetchOperator(op, c) {
   if (!stations.length || !railways.length) throw new Error("駅・路線が0件でした");
 
   // 駅施設（バリアフリー設備・号車ごとの設備）。提供されていれば使う
+  // （2026年12月時点で api.odpt.org の東京メトロは odpt:StationFacility を提供しておらず 404）
   const facilities = (await get(c, `odpt:StationFacility?${new URLSearchParams(byOp)}`, { optional: true })) ?? [];
 
   // 時刻表：路線×曜日区分ごとのファイルに分ける（全部書けてから dataset に反映する）

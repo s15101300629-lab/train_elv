@@ -1,5 +1,5 @@
 {
-  "$comment": "アプリに同梱するオープンデータの取得元。ユーザ登録不要で、ライセンス上アプリへの同梱・再配布が認められているものだけを並べる。",
+  "$comment": "アプリに同梱するオープンデータの取得元。ライセンス上アプリへの同梱・再配布が認められているものだけを並べる。endpoint が無い事業者は共通の endpoint（ユーザ登録不要）から、keyEnv がある事業者はその環境変数のアクセストークンを使って取得する（トークンが無い環境では前回のデータを引き継ぐ）。",
   "endpoint": "https://api-public.odpt.org/api/v4",
   "operators": [
     {
@@ -9,6 +9,16 @@
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.ja",
       "attribution": "東京都交通局・公共交通オープンデータ協議会",
       "catalogUrl": "https://ckan.odpt.org/organization/toei"
+    },
+    {
+      "id": "odpt.Operator:TokyoMetro",
+      "name": "東京メトロ",
+      "license": "公共交通オープンデータ基本ライセンス",
+      "licenseUrl": "https://developer.odpt.org/terms/data_basic_license.html",
+      "attribution": "東京メトロ・公共交通オープンデータ協議会",
+      "catalogUrl": "https://ckan.odpt.org/organization/tokyometro",
+      "endpoint": "https://api.odpt.org/api/v4",
+      "keyEnv": "ODPT_CONSUMER_KEY"
     }
   ]
 }

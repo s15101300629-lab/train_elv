@@ -17,7 +17,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-  # 公開APIからの取得スクリプトが動くかを確認する（結果はコミットしない）
+  # 取得スクリプトが動くかを確認する（結果はコミットしない）
+  # 東京メトロはシークレット ODPT_CONSUMER_KEY があるときだけ取得する（フォークからのPRなどでは無いのでスキップ）
   open-data:
     runs-on: ubuntu-latest
     steps:
@@ -26,9 +27,19 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/fetch-open-data.mjs --out /tmp/open-data
+        env:
+          ODPT_CONSUMER_KEY: ${{ secrets.ODPT_CONSUMER_KEY }}
+      # どのデータにアクセスできるか・ライセンスの調査（件数とステータスだけを表示）
+      - name: Probe ODPT access
+        continue-on-error: true
+        run: node scripts/probe-odpt.mjs
+        env:
+          ODPT_CONSUMER_KEY: ${{ secrets.ODPT_CONSUMER_KEY }}
       - name: Summary
         run: |
           cat /tmp/open-data/meta.json
+          node -e 'for (const s of require("/tmp/open-data/meta.json").summary) console.log(s.operator, s.status)'
+          node -e 'const d=require("/tmp/open-data/dataset.json");const f=d.facilities.find(x=>x["odpt:platformInformation"]?.length);console.log("sample facility",JSON.stringify(f??null).slice(0,1500))'
           du -sh /tmp/open-data /tmp/open-data/timetables /tmp/open-data/fares
           ls /tmp/open-data/timetables
           node -e 'const d=require("/tmp/open-data/dataset.json");console.log("stations",d.stations.length,"railways",d.railways.map(r=>r["odpt:railwayTitle"]?.ja+" "+r["owl:sameAs"]).join(", "));console.log("directions",JSON.stringify(d.directions.slice(0,20)));console.log("trainTypes",JSON.stringify(d.trainTypes));console.log("facilities",d.facilities.length);console.log("sample station",JSON.stringify(d.stations[0]))'

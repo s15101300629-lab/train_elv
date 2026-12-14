@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarFor } from "../lib/calendar";
-import { courseFare } from "../lib/fare";
+import { courseFare, METRO } from "../lib/fare";
 import { guidesForCourse } from "../lib/guides";
 import type { ManualEntry } from "../lib/manual";
 import { stationName } from "../lib/odpt";
@@ -68,6 +68,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
   }, [searchedKey]);
 
   const ds = odpt.ds;
+  const hasMetro = !!odpt.meta?.operators.some((o) => o.id === METRO);
   const footpaths = useMemo(() => (ds ? buildFootpaths(ds.stations) : undefined), [ds]);
   const stationNames = useMemo(() => (ds ? [...new Set(ds.stations.map(stationName))].sort((a, b) => a.localeCompare(b, "ja")) : []), [ds]);
   const cal = calendarFor(date, time);
@@ -191,7 +192,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
         </button>
         {odpt.demo && <p className="hint">デモの駅：にし・さくら・なかまち・ひがし・みなみ・きた・もり・いずみ（すべて架空）</p>}
         {!ds && !odpt.loading && <p className="hint">駅・時刻表のデータを読み込めないため、Yahoo!乗換案内を新しいタブで開きます。</p>}
-        {ds && !odpt.demo && <p className="hint">都営地下鉄・都電荒川線・日暮里・舎人ライナーの駅で検索できます。</p>}
+        {ds && !odpt.demo && <p className="hint">{coverageText(hasMetro)}の駅で検索できます。</p>}
         {!odpt.demo && recent.length > 0 && (
           <div className="chips" aria-label="最近の検索">
             {recent.map((r) => (
@@ -267,7 +268,7 @@ export function RouteTab({ odpt, manual }: { odpt: OdptState; manual: ManualEntr
 
           {!odpt.demo && (
             <a className="card external" href={externalSearchUrl(searched.query)} target="_blank" rel="noreferrer">
-              東京メトロ・JR・私鉄も含めて検索（Yahoo!乗換案内）↗
+              {hasMetro ? "JR・私鉄" : "東京メトロ・JR・私鉄"}も含めて検索（Yahoo!乗換案内）↗
             </a>
           )}
         </div>
@@ -465,4 +466,9 @@ function CourseDetail({ course, odpt, manual }: { course: Course; odpt: OdptStat
       {course.fare !== undefined && <p className="fare-note muted">運賃はIC運賃の目安です（メトロ⇔都営の乗継割引を反映）。</p>}
     </div>
   );
+}
+
+/** 乗換検索で使える路線の説明 */
+function coverageText(hasMetro: boolean): string {
+  return `${hasMetro ? "東京メトロ・" : ""}都営地下鉄・都電荒川線・日暮里・舎人ライナー`;
 }
